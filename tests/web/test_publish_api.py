@@ -47,6 +47,16 @@ async def factory():
 
 
 @pytest_asyncio.fixture
+async def fenced_factory(tmp_path):
+    engine = await create_engine_and_tables(f"sqlite+aiosqlite:///{tmp_path / 'fence.sqlite3'}")
+    f: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
+    deps.set_session_factory(f)
+    yield f
+    await engine.dispose()
+    publish._RUNS.clear()
+
+
+@pytest_asyncio.fixture
 async def client(factory) -> AsyncGenerator[AsyncClient, None]:
     @asynccontextmanager
     async def _lifespan(app):
@@ -3542,3 +3552,177 @@ async def test_editor_incomplete_durable_receipt_does_not_clear_draft(client, fa
         json={"scope": draft["scope"], "revision": draft["revision"], "data": None},
     )
     assert cleared.status_code == 409
+
+
+@pytest_asyncio.fixture
+async def fenced_client(fenced_factory):
+    from crosspost.auth.sessions import sign_session
+    from crosspost.db.models import Role
+    from crosspost.db.user_repo import UserRepository
+    from crosspost.web.routes import auth
+
+    app = FastAPI()
+    for r in (profiles, channels, tg_login, publish, drafts, auth):
+        app.include_router(r.router)
+    async with fenced_factory() as session:
+        admin = await UserRepository(session).create_user("admin", "adminpass", role=Role.ADMIN)
+        cookie = sign_session(admin.id)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        c.cookies.set("session", cookie)
+        yield c
+
+
+@pytest.mark.parametrize("mode", ["legacy", "keyed", "bound"])
+async def test_revocation_wins_before_publication_admission(
+    fenced_client, fenced_factory, monkeypatch, mode
+):
+    from sqlalchemy import select
+
+    from crosspost.db.models import PublicationOperation
+    from crosspost.db.user_repo import UserRepository
+    from crosspost.web import operation_admission, session_fence
+
+    client, factory = fenced_client, fenced_factory
+    pid = await _make_profile_with_live(factory, ["telegram"])
+    original = session_fence.acquire_admission_fence
+
+    async def revoke_first(session, identity):
+        async with factory() as other:
+            assert await UserRepository(other).revoke_sessions(
+                identity.actor_id, generation=identity.generation
+            )
+        await original(session, identity)
+
+    monkeypatch.setattr(publish, "acquire_admission_fence", revoke_first)
+    monkeypatch.setattr(operation_admission, "acquire_admission_fence", revoke_first)
+    headers = {"Idempotency-Key": "a" * 32} if mode == "keyed" else {}
+    if mode == "bound":
+        path = f"/api/profiles/{pid}/editor-draft"
+        old = (await client.get(path)).json()
+        saved = await client.put(
+            path,
+            json={
+                "scope": old["scope"],
+                "revision": None,
+                "data": {"text": "synthetic", "targets": ["telegram::"]},
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        headers = {
+            "Idempotency-Key": saved.json()["revision"],
+            "Idempotency-Recovery": "b" * 64,
+            "X-Draft-Scope": old["scope"],
+            "X-Draft-Revision": saved.json()["revision"],
+        }
+    ctx, calls = _patch_adapters_by_target({("telegram", ""): _MockAdapter("telegram")})
+    with ctx:
+        response = await client.post(
+            f"/api/profiles/{pid}/publish",
+            data={"text": "synthetic", "channels": json.dumps(["telegram"])},
+            headers=headers,
+        )
+    assert response.status_code == 409, response.text
+    assert calls == []
+    async with factory() as session:
+        assert await session.scalar(select(PublicationOperation)) is None
+
+
+async def test_revocation_wins_before_draft_write(fenced_client, fenced_factory, monkeypatch):
+    from sqlalchemy import select
+
+    from crosspost.auth.sessions import sign_session
+    from crosspost.db.models import EditorDraft, User
+    from crosspost.db.user_repo import UserRepository
+    from crosspost.web.session_fence import acquire_admission_fence
+
+    client, factory = fenced_client, fenced_factory
+    pid = await _make_profile_with_live(factory, ["telegram"])
+    path = f"/api/profiles/{pid}/editor-draft"
+    old = (await client.get(path)).json()
+
+    async def revoke_first(session, identity):
+        async with factory() as other:
+            assert await UserRepository(other).revoke_sessions(
+                identity.actor_id, generation=identity.generation
+            )
+        await acquire_admission_fence(session, identity)
+
+    monkeypatch.setattr(drafts, "acquire_admission_fence", revoke_first)
+    result = await client.put(
+        path, json={"scope": old["scope"], "revision": None, "data": {"text": "old"}}
+    )
+    assert result.status_code == 409
+    async with factory() as session:
+        assert await session.scalar(select(EditorDraft)) is None
+        admin = await session.scalar(select(User))
+        assert admin is not None
+        client.cookies.set("session", sign_session(admin.id, generation=admin.session_generation))
+    fresh = (await client.get(path)).json()
+    assert fresh["scope"] != old["scope"]
+    assert fresh["data"] is None
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+async def test_relogin_preserves_consumed_draft_without_restoring_old_proof(
+    fenced_client, fenced_factory, recorded
+):
+    client, factory = fenced_client, fenced_factory
+    pid = await _make_profile_with_live(factory, ["telegram"])
+    base = f"/api/profiles/{pid}"
+    path = base + "/editor-draft"
+    initial = (await client.get(path)).json()
+    saved = await client.put(
+        path,
+        json={
+            "scope": initial["scope"],
+            "revision": None,
+            "data": {"text": "once", "targets": ["telegram::"]},
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    draft = saved.json()
+    headers = {
+        "Idempotency-Key": draft["revision"],
+        "Idempotency-Recovery": "b" * 64,
+        "X-Draft-Scope": draft["scope"],
+        "X-Draft-Revision": draft["revision"],
+    }
+    data = {"text": "once", "channels": '["telegram"]'}
+    ctx, calls = _patch_adapters_by_target({("telegram", ""): _MockAdapter("telegram")})
+    with ctx:
+        if recorded:
+            sent = await client.post(base + "/publish", data=data, headers=headers)
+            assert sent.status_code == 200, sent.text
+        else:
+            with patch(
+                "crosspost.web.routes.publish._save_media", side_effect=RuntimeError("crash")
+            ):
+                with pytest.raises(RuntimeError, match="crash"):
+                    await client.post(base + "/publish", data=data, headers=headers)
+
+        assert (await client.post("/api/auth/logout")).status_code == 200
+        login = await client.post(
+            "/api/auth/login", json={"login": "admin", "password": "adminpass"}
+        )
+        assert login.status_code == 200, login.text
+        fresh = (await client.get(path)).json()
+        assert fresh["scope"] != draft["scope"]
+        assert fresh["revision"] == draft["revision"]
+        assert fresh["data"] == draft["data"]
+        assert fresh["operation_state"] == ("recorded" if recorded else "used")
+        assert (await client.put(path, json=draft)).status_code == 409
+        assert (await client.post(base + "/publish", data=data, headers=headers)).status_code == 409
+        new_headers = {**headers, "X-Draft-Scope": fresh["scope"]}
+        assert (
+            await client.get(
+                base + "/operation-status",
+                headers={k: v for k, v in headers.items() if not k.startswith("X-Draft-")},
+            )
+        ).status_code == 404
+        assert (
+            await client.post(base + "/publish", data=data, headers=new_headers)
+        ).status_code == 409
+        assert (await client.put(path, json=fresh)).status_code == 409
+        cleared = await client.put(path, json={**fresh, "data": None})
+        assert cleared.status_code == (200 if recorded else 409)
+    assert len(calls) == (1 if recorded else 0)

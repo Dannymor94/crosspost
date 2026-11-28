@@ -21,6 +21,7 @@ from crosspost.db.operation_repo import (
     OperationRepository,
     Reservation,
 )
+from crosspost.web.session_fence import AdmissionIdentity, acquire_admission_fence
 
 _CHUNK_SIZE = 1024 * 1024
 
@@ -60,7 +61,8 @@ def recovery_digest(secret: str, user: User, profile: Profile) -> str:
     if not re.fullmatch(r"[0-9a-f]{64}", secret):
         raise HTTPException(status_code=422, detail="Invalid recovery proof")
     material = [
-        "recovery-v1",
+        "recovery-v2",
+        user.session_generation,
         secret,
         user.id,
         user.created_at.isoformat(),
@@ -98,11 +100,12 @@ async def draft_binding(
         or recovery_secret is None
     ):
         raise HTTPException(status_code=422, detail="Invalid draft operation binding")
-    from crosspost.web.routes.drafts import _identity
+    from crosspost.web.routes.drafts import _identities
 
-    if scope != await _identity(session, user, profile_id):
+    current_scope, storage_scope = await _identities(session, user, profile_id)
+    if scope != current_scope:
         raise operation_conflict()
-    return DraftBinding(scope, revision)
+    return DraftBinding(storage_scope, revision)
 
 
 async def fence_draft(
@@ -135,6 +138,7 @@ async def reserve_bound_editor(
     session: AsyncSession,
     *,
     binding: DraftBinding,
+    identity: AdmissionIdentity,
     actor_id: int,
     profile_id: int,
     kind: str,
@@ -145,6 +149,7 @@ async def reserve_bound_editor(
     """Commit a single revision-bound operation before any fallible preflight."""
     fingerprint = await immediate_fingerprint(fields, media, kind=kind)
     await session.rollback()
+    await acquire_admission_fence(session, identity)
     snapshot = await fence_draft(session, binding, actor_id=actor_id, profile_id=profile_id)
     repo = OperationRepository(session, actor_id=actor_id, profile_id=profile_id)
     try:
@@ -276,6 +281,7 @@ async def reserve_immediate(
     session: AsyncSession,
     *,
     actor_id: int,
+    identity: AdmissionIdentity,
     profile_id: int,
     operation_key: str,
     fields: dict,
@@ -294,6 +300,7 @@ async def reserve_immediate(
     # The route has only performed reads at this point. End that read transaction
     # before acquiring SQLite's write reservation.
     await session.rollback()
+    await acquire_admission_fence(session, identity)
     repo = OperationRepository(session, actor_id=actor_id, profile_id=profile_id)
     try:
         reservation = await repo.reserve(

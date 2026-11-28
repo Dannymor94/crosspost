@@ -18,6 +18,7 @@ from crosspost.db.models import EditorDraft, Profile, PublicationOperation, User
 from crosspost.db.operation_repo import REJECTED_BEFORE_EFFECT, rejected_before_effect
 from crosspost.web.deps import CurrentUser, SessionDep, require_profile_access
 from crosspost.web.operation_admission import complete_summary
+from crosspost.web.session_fence import acquire_admission_fence, admission_identity
 
 router = APIRouter(tags=["drafts"], dependencies=[Depends(require_profile_access)])
 
@@ -48,8 +49,9 @@ class DraftWrite(BaseModel):
     data: DraftData | None
 
 
-def _scope(user: User, profile: Profile) -> str:
-    # Password rotation and identity replacement invalidate the previous scope.
+def _storage_scope(user: User, profile: Profile) -> str:
+    # Preserve the private account/profile draft across ordinary logout, but
+    # isolate password rotation, changed roles/bindings and identity replacement.
     payload = [
         "editor-draft-v1",
         user.id,
@@ -63,11 +65,16 @@ def _scope(user: User, profile: Profile) -> str:
     return hashlib.sha256(json.dumps(payload).encode()).hexdigest()
 
 
-async def _identity(session: SessionDep, user: User, profile_id: int) -> str:
+async def _identities(session: SessionDep, user: User, profile_id: int) -> tuple[str, str]:
     profile = await session.get(Profile, profile_id)
     if profile is None:
         raise HTTPException(status_code=404, detail="Профиль не найден")
-    return _scope(user, profile)
+    storage = _storage_scope(user, profile)
+    # Only the public admission scope rotates on session revocation. A fresh
+    # login can read the original revision, including its consumed state.
+    payload = ["editor-admission-v2", storage, user.session_generation]
+    scope = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+    return scope, storage
 
 
 def _operation_state(
@@ -93,10 +100,10 @@ async def get_draft(
     response.headers["Cache-Control"] = "no-store"
     if expected_actor is not None and expected_actor != user.id:
         raise HTTPException(status_code=409, detail="Аккаунт изменился")
-    scope = await _identity(session, user, profile_id)
+    scope, storage_scope = await _identities(session, user, profile_id)
     row = await session.scalar(
         select(EditorDraft).where(
-            EditorDraft.scope == scope,
+            EditorDraft.scope == storage_scope,
             EditorDraft.user_id == user.id,
             EditorDraft.profile_id == profile_id,
         )
@@ -120,11 +127,12 @@ async def put_draft(
     profile_id: int, body: DraftWrite, session: SessionDep, user: CurrentUser, response: Response
 ) -> DraftOut:
     response.headers["Cache-Control"] = "no-store"
-    scope = await _identity(session, user, profile_id)
+    scope, storage_scope = await _identities(session, user, profile_id)
     if not hmac.compare_digest(scope, body.scope):
         raise HTTPException(status_code=409, detail="Аккаунт или профиль изменился")
     if body.data is not None and any(len(key) > 512 for key in body.data.targets):
         raise HTTPException(status_code=422, detail="Некорректный список целей")
+    identity = await admission_identity(session, user, profile_id)
     revision = secrets.token_hex(16)
     data = body.data.model_dump() if body.data is not None else {}
     # End the read transaction before competing SQLite writes.
@@ -133,7 +141,7 @@ async def put_draft(
     if body.data is None and body.revision is not None:
         row = await session.scalar(
             select(EditorDraft).where(
-                EditorDraft.scope == scope,
+                EditorDraft.scope == storage_scope,
                 EditorDraft.revision == body.revision,
                 EditorDraft.user_id == actor_id,
                 EditorDraft.profile_id == profile_id,
@@ -151,11 +159,16 @@ async def put_draft(
             "rejected",
         )
     await session.rollback()
+    await acquire_admission_fence(session, identity)
     if body.revision is None:
         create_stmt = (
             insert(EditorDraft)
             .values(
-                scope=scope, user_id=actor_id, profile_id=profile_id, revision=revision, data=data
+                scope=storage_scope,
+                user_id=actor_id,
+                profile_id=profile_id,
+                revision=revision,
+                data=data,
             )
             .on_conflict_do_nothing(index_elements=["scope"])
             .returning(EditorDraft.revision)
@@ -181,7 +194,7 @@ async def put_draft(
         update_stmt = (
             sql_update(EditorDraft)
             .where(
-                EditorDraft.scope == scope,
+                EditorDraft.scope == storage_scope,
                 EditorDraft.user_id == actor_id,
                 EditorDraft.profile_id == profile_id,
                 EditorDraft.revision == body.revision,

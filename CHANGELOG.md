@@ -368,3 +368,8 @@
 ## Unreleased — integrated VPS recovery rehearsal
 
 - Include original T-207 offline recovery bundle and tests, plus Docker quiesced synthetic backup/verify/restore under no network. No production recovery or deployment.
+
+
+## Unreleased — T-410 session admission fence
+
+- Serialize draft writes and publication/schedule admission against session revocation and profile replacement. Version public draft admission/recovery scopes to include session generation while retaining the private draft revision and consumed state across ordinary logout. Retain old records, require history reconciliation before resend.

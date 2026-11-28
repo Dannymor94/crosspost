@@ -1,0 +1,66 @@
+# Closed VPS pilot — deployment acceptance
+
+Status: candidate only; no VPS access or deployment evidence recorded. The owner
+has requested a closed pilot, not live publishing or production data migration.
+
+## Gate A — exact revision acceptance
+
+- Use the exact independently approved candidate SHA and reuse matching CI and
+  Docker results (Python 3.11/3.13, Chromium tests, Docker TLS, isolated recovery).
+- Targeted independent review of session revocation admission in #89: file-backed
+  SQLite, both race orders, bound/keyed/legacy, old scope/proof isolation, no
+  dispatch if revocation won, no resend of unknown effects. Review prior approved
+  evidence instead of repeating unchanged checks.
+- Review remaining privileged mutations, cross-tab state, target validation,
+  network ingress/egress, SSRF, resource bounds, secret/log leakage. Record
+  unresolved P0/P1 and do not deploy if any affect even a synthetic closed pilot.
+- No live data, credentials, or platform sends.
+
+## Gate B — VPS preflight (read-only until owner identifies the host)
+
+- Owner/authorized operator identifies the exact VPS, SSH alias, intended pilot
+  FQDN and access restriction. Do not copy SSH keys or passwords to chat/GitHub.
+- Check clean checkout, Docker/Compose versions, disk/inodes, port listeners,
+  existing projects/volumes, DNS and firewall. Never overwrite another service,
+  change DNS/firewall or use an existing Crosspost runtime volume without explicit
+  scope. Confirm the VPS and pilot domain are dedicated or safely isolated.
+- Choose distinct Compose project name `crosspost-pilot` and separate checkout
+  of exact approved SHA; use new named volumes. Restrict ingress before starting
+  publicly bound Caddy. Access by authorized testers only. If ACME cannot work
+  with restrictions, use an approved private TLS ingress; do not make a public
+  pilot to bypass this gate.
+- Generate new pilot secrets in private server environment/secret manager,
+  escrow outside Git; never reuse production credentials. Avoid printing
+  interpolated compose config. Require `docker compose config --quiet`.
+
+## Gate C — launch on synthetic data
+
+Compose forces production auth and canonical HTTPS origin. Explicitly set
+`CROSSPOST_LIVE_PUBLICATION_ENABLED=false`, `SCHEDULER_ENABLED=false`,
+`HEALTH_CHECK_ENABLED=false`, `CLIENT_INVITATIONS_ENABLED=false`,
+`CLIENT_API_CONNECTION_ENABLED=false`, `CLIENT_TELEGRAM_CONNECTION_ENABLED=false`.
+Enable PWA only in the synthetic pilot if required. The application gate is not
+a network sandbox; do not use CLI publication, real tokens or real media.
+
+After Gate A/B PASS, authorized operator builds exact checkout with
+`docker compose -p crosspost-pilot up -d --build` using private server env.
+Validate TLS and canonical hostname, restricted access, status and persistent
+volumes. Use actual trusted certificate for client testing, not insecure curl
+flags. Bootstrap owner account and MFA through the private terminal only
+(`docker compose -p crosspost-pilot exec app /app/.venv/bin/python -m crosspost user-add --login <owner-login> --role admin`,
+then `user-mfa-enroll --login <owner-login>`); owner enters password and TOTP,
+stores recovery codes offline. Never record the terminal or credentials.
+
+Verify authenticated synthetic client, isolation, direct live publication gate,
+draft/calendar/history, installable PWA and admin/client view. No real external
+provider login until separate approval. Stop and retain pilot volumes on failure;
+never use `down -v`. Confirm backup and restore with synthetic data before
+adding real customers. Report exact SHA, CI evidence, URL, health/TLS/access
+results, feature flags, and PASS/BLOCKED. No claim of production readiness.
+
+## Gate D — separately authorized live rollout
+
+Actual mobile browser onboarding for VK/Yandex, real Telegram/Instagram/Telegraph
+permissions, physical device acceptance, encrypted offsite backup and real-data
+isolated restore, production RPO/RTO, key escrow and per-channel live smoke are
+still required. Explicit owner decision before live sending or switching data.
