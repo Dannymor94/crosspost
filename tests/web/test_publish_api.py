@@ -3542,3 +3542,75 @@ async def test_editor_incomplete_durable_receipt_does_not_clear_draft(client, fa
         json={"scope": draft["scope"], "revision": draft["revision"], "data": None},
     )
     assert cleared.status_code == 409
+
+
+@pytest.mark.parametrize("keyed", [False, True])
+async def test_revocation_wins_before_publication_admission(client, factory, monkeypatch, keyed):
+    from sqlalchemy import select, update
+
+    from crosspost.db.models import PublicationOperation, User
+    from crosspost.web import operation_admission, session_fence
+
+    pid = await _make_profile_with_live(factory, ["telegram"])
+    original = session_fence.acquire_admission_fence
+
+    async def revoke_first(session, identity):
+        async with factory() as other:
+            await other.execute(
+                update(User)
+                .where(User.id == identity.actor_id)
+                .values(session_generation=identity.generation + 1)
+            )
+            await other.commit()
+        await original(session, identity)
+
+    monkeypatch.setattr(publish, "acquire_admission_fence", revoke_first)
+    monkeypatch.setattr(operation_admission, "acquire_admission_fence", revoke_first)
+    headers = {"Idempotency-Key": "a" * 32} if keyed else {}
+    ctx, calls = _patch_adapters_by_target({("telegram", ""): _MockAdapter("telegram")})
+    with ctx:
+        response = await client.post(
+            f"/api/profiles/{pid}/publish",
+            data={"text": "synthetic", "channels": json.dumps(["telegram"])},
+            headers=headers,
+        )
+    assert response.status_code == 409, response.text
+    assert calls == []
+    async with factory() as session:
+        assert await session.scalar(select(PublicationOperation)) is None
+
+
+async def test_revocation_wins_before_draft_write(client, factory, monkeypatch):
+    from sqlalchemy import select, update
+
+    from crosspost.auth.sessions import sign_session
+    from crosspost.db.models import EditorDraft, User
+    from crosspost.web.session_fence import acquire_admission_fence
+
+    pid = await _make_profile_with_live(factory, ["telegram"])
+    path = f"/api/profiles/{pid}/editor-draft"
+    old = (await client.get(path)).json()
+
+    async def revoke_first(session, identity):
+        async with factory() as other:
+            await other.execute(
+                update(User)
+                .where(User.id == identity.actor_id)
+                .values(session_generation=identity.generation + 1)
+            )
+            await other.commit()
+        await acquire_admission_fence(session, identity)
+
+    monkeypatch.setattr(drafts, "acquire_admission_fence", revoke_first)
+    result = await client.put(
+        path, json={"scope": old["scope"], "revision": None, "data": {"text": "old"}}
+    )
+    assert result.status_code == 409
+    async with factory() as session:
+        assert await session.scalar(select(EditorDraft)) is None
+        admin = await session.scalar(select(User))
+        assert admin is not None
+        client.cookies.set("session", sign_session(admin.id, generation=admin.session_generation))
+    fresh = (await client.get(path)).json()
+    assert fresh["scope"] != old["scope"]
+    assert fresh["data"] is None

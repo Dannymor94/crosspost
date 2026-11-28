@@ -18,6 +18,7 @@ from crosspost.db.models import EditorDraft, Profile, PublicationOperation, User
 from crosspost.db.operation_repo import REJECTED_BEFORE_EFFECT, rejected_before_effect
 from crosspost.web.deps import CurrentUser, SessionDep, require_profile_access
 from crosspost.web.operation_admission import complete_summary
+from crosspost.web.session_fence import acquire_admission_fence, admission_identity
 
 router = APIRouter(tags=["drafts"], dependencies=[Depends(require_profile_access)])
 
@@ -51,7 +52,8 @@ class DraftWrite(BaseModel):
 def _scope(user: User, profile: Profile) -> str:
     # Password rotation and identity replacement invalidate the previous scope.
     payload = [
-        "editor-draft-v1",
+        "editor-draft-v2",
+        user.session_generation,
         user.id,
         user.created_at.isoformat(),
         user.password_hash,
@@ -125,6 +127,7 @@ async def put_draft(
         raise HTTPException(status_code=409, detail="Аккаунт или профиль изменился")
     if body.data is not None and any(len(key) > 512 for key in body.data.targets):
         raise HTTPException(status_code=422, detail="Некорректный список целей")
+    identity = await admission_identity(session, user, profile_id)
     revision = secrets.token_hex(16)
     data = body.data.model_dump() if body.data is not None else {}
     # End the read transaction before competing SQLite writes.
@@ -151,6 +154,7 @@ async def put_draft(
             "rejected",
         )
     await session.rollback()
+    await acquire_admission_fence(session, identity)
     if body.revision is None:
         create_stmt = (
             insert(EditorDraft)

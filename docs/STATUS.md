@@ -326,3 +326,8 @@ Docker/HTTPS source #45 integrated into latest UX/onboarding branch. Production 
 ## VPS pilot recovery integration (draft)
 
 Original independently reviewed recovery script/tests from #47 retained byte-for-byte; Docker smoke stops the synthetic app and tests backup/verify/restore under `--network none`. Live data restore, encrypted offsite custody, key escrow and RPO/RTO not established. CI pending.
+
+
+## T-410 session admission fence (draft)
+
+Draft scope and operation recovery proof v2 include session generation. SQLite writer fence checks account incarnation, role, binding, generation and profile incarnation before draft CAS or new publication/schedule admission. A committed admission can finish after revocation; no blind retry. Old drafts/proofs become inaccessible after logout or upgrade; inspect publication history before sending again. Existing rows retained. Other mutation endpoints and independent QA remain gates. No deployment.

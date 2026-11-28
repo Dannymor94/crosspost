@@ -77,6 +77,7 @@ from crosspost.web.operation_admission import (
     validate_operation_key,
     validate_snapshot,
 )
+from crosspost.web.session_fence import acquire_admission_fence, admission_identity
 from crosspost.web.signed_media import redact_media_tokens
 
 logger = logging.getLogger(__name__)
@@ -604,6 +605,7 @@ async def publish_now(
 ) -> PublishResult:
     profile_repo, pub_repo = _repos(session, profile_id)
     await _require_profile(profile_repo, profile_id)
+    identity = await admission_identity(session, user, profile_id)
     binding = await draft_binding(
         session, user, profile_id, operation_key, recovery_secret, draft_scope, draft_revision
     )
@@ -619,6 +621,7 @@ async def publish_now(
         reservation, snapshot = await reserve_bound_editor(
             session,
             binding=binding,
+            identity=identity,
             actor_id=actor_id,
             profile_id=profile_id,
             kind="immediate",
@@ -677,6 +680,7 @@ async def publish_now(
             publication_id = await reserve_immediate(
                 session,
                 actor_id=user.id,
+                identity=identity,
                 profile_id=profile_id,
                 operation_key=operation_key,
                 fields={
@@ -708,6 +712,11 @@ async def publish_now(
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         content = _build_content(content_type, text, title, media_paths)
         _validate_or_422(content)
+        if operation_key is None:
+            # Legacy unkeyed admission is linearized immediately before dispatch.
+            await session.rollback()
+            await acquire_admission_fence(session, identity)
+            await session.commit()
 
     svc = _make_service(profile_repo, pub_repo, profile_id)
     outcomes = await svc.publish(
@@ -837,6 +846,7 @@ async def publish_retry(
     await _require_profile(profile_repo, profile_id)
     await require_unmoderated_action(user, session, profile_id)
 
+    identity = await admission_identity(session, user, profile_id)
     run = _RUNS.get((profile_id, publication_id))
     if run is None:
         raise HTTPException(status_code=409, detail="Публикация не найдена для повтора")
@@ -844,6 +854,9 @@ async def publish_retry(
     if sel not in run.selections:
         raise HTTPException(status_code=404, detail="Цель не входит в публикацию")
 
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
+    await session.commit()
     svc = _make_service(profile_repo, pub_repo, profile_id)
     if run.article_text:
         # Ретрай канала при связке со статьёй идёт через тот же секвенсор:
@@ -902,6 +915,7 @@ async def schedule_post(
 ) -> ScheduledOut:
     profile_repo, pub_repo = _repos(session, profile_id)
     await _require_profile(profile_repo, profile_id)
+    identity = await admission_identity(session, user, profile_id)
     binding = await draft_binding(
         session, user, profile_id, operation_key, recovery_secret, draft_scope, draft_revision
     )
@@ -919,6 +933,7 @@ async def schedule_post(
         reservation, snapshot = await reserve_bound_editor(
             session,
             binding=binding,
+            identity=identity,
             actor_id=actor_id,
             profile_id=profile_id,
             kind="scheduled",
@@ -1046,9 +1061,11 @@ async def schedule_post(
     from crosspost.db.models import Role, ScheduledPostStatus
     from crosspost.db.settings_repo import ProfileSettingsRepository
 
+    if reservation is None:
+        await session.rollback()
+        await acquire_admission_fence(session, identity)
     if operation_key is not None and reservation is None:
         assert fingerprint is not None
-        await session.rollback()
         try:
             reservation = await operation_repo.reserve(
                 operation_key,
@@ -1383,6 +1400,7 @@ async def publish_scheduled_now(
     await _require_profile(profile_repo, profile_id)
     await require_unmoderated_action(user, session, profile_id)
 
+    identity = await admission_identity(session, user, profile_id)
     post = await pub_repo.get_scheduled(scheduled_id)
     if post is None:
         raise HTTPException(status_code=404, detail="Запланированный пост не найден")
@@ -1395,6 +1413,9 @@ async def publish_scheduled_now(
             status_code=503, detail="Исполнитель расписания недоступен (SCHEDULER_ENABLED=false)"
         )
 
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
+    await session.commit()
     if not await executor.publish_post_now(scheduled_id):
         raise HTTPException(status_code=409, detail="Пост уже взят в работу или отменён")
 
