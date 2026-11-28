@@ -3559,10 +3559,10 @@ async def fenced_client(fenced_factory):
     from crosspost.auth.sessions import sign_session
     from crosspost.db.models import Role
     from crosspost.db.user_repo import UserRepository
-    from crosspost.web.routes import auth
+    from crosspost.web.routes import auth, calendar_actions
 
     app = FastAPI()
-    for r in (profiles, channels, tg_login, publish, drafts, auth):
+    for r in (profiles, channels, tg_login, publish, drafts, auth, calendar_actions):
         app.include_router(r.router)
     async with fenced_factory() as session:
         admin = await UserRepository(session).create_user("admin", "adminpass", role=Role.ADMIN)
@@ -3726,3 +3726,83 @@ async def test_relogin_preserves_consumed_draft_without_restoring_old_proof(
         cleared = await client.put(path, json={**fresh, "data": None})
         assert cleared.status_code == (200 if recorded else 409)
     assert len(calls) == (1 if recorded else 0)
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix", "payload", "pending"),
+    [
+        (
+            "POST",
+            "/move",
+            {
+                "expected_at": "2099-01-01T10:00:00+00:00",
+                "wall": "2099-01-02T12:00",
+                "zone": "Europe/Berlin",
+            },
+            False,
+        ),
+        ("PATCH", "", {"text": "changed"}, False),
+        ("DELETE", "", None, False),
+        ("POST", "/approve", None, True),
+        ("POST", "/reject", {"reason": "synthetic"}, True),
+        ("PUT", "/settings/timezone", {"zone": "UTC"}, False),
+        ("PUT", "/settings/moderation", {"enabled": True}, False),
+    ],
+)
+async def test_revocation_wins_before_calendar_mutation(
+    fenced_client, fenced_factory, monkeypatch, method, suffix, payload, pending
+):
+    from datetime import datetime
+
+    from crosspost.db.models import ScheduledPost, ScheduledPostStatus
+    from crosspost.db.publication_repo import PublicationRepository
+    from crosspost.db.settings_repo import ProfileSettingsRepository
+    from crosspost.db.user_repo import UserRepository
+    from crosspost.web.routes import calendar_actions
+    from crosspost.web.session_fence import acquire_admission_fence
+
+    client, factory = fenced_client, fenced_factory
+    pid = await _make_profile_with_live(factory, ["telegram"])
+    initial = datetime(2099, 1, 1, 10)
+    status = ScheduledPostStatus.PENDING_APPROVAL if pending else ScheduledPostStatus.SCHEDULED
+    async with factory() as session:
+        await ProfileSettingsRepository(session, profile_id=pid).set_schedule_timezone(
+            "Europe/Berlin"
+        )
+        post = await PublicationRepository(session, profile_id=pid).create_scheduled(
+            content_type="post",
+            text="original",
+            title=None,
+            media_paths=[],
+            channels=["telegram"],
+            scheduled_at=initial,
+            scheduled_at_utc=initial,
+            initial_status=status,
+        )
+        post_id = post.id
+
+    async def revoke_first(session, identity):
+        async with factory() as other:
+            assert await UserRepository(other).revoke_sessions(
+                identity.actor_id, generation=identity.generation
+            )
+        await acquire_admission_fence(session, identity)
+
+    monkeypatch.setattr(publish, "acquire_admission_fence", revoke_first)
+    monkeypatch.setattr(calendar_actions, "acquire_admission_fence", revoke_first)
+    base = f"/api/profiles/{pid}"
+    path = (
+        base + suffix if suffix.startswith("/settings/") else base + f"/scheduled/{post_id}" + suffix
+    )
+    kwargs = {"json": payload} if payload is not None else {}
+    result = await client.request(method, path, **kwargs)
+    assert result.status_code == 409, result.text
+    async with factory() as session:
+        post = await session.get(ScheduledPost, post_id)
+        assert post is not None
+        assert post.status == status
+        assert post.text == "original" and post.scheduled_at_utc == initial
+        assert post.reject_reason is None
+        settings = ProfileSettingsRepository(session, profile_id=pid)
+        assert await settings.get_schedule_timezone() == "Europe/Berlin"
+        assert not await settings.get_client_moderation()

@@ -1312,6 +1312,7 @@ async def reschedule(
     if post is None:
         raise HTTPException(status_code=404, detail="Запланированный пост не найден")
 
+    identity = await admission_identity(session, user, profile_id)
     if str(post.status) not in {"scheduled", "failed"}:
         raise HTTPException(status_code=409, detail="Пост не подлежит редактированию")
 
@@ -1371,6 +1372,10 @@ async def reschedule(
         key = f"sched-{new_publication_id()}"
         new_media_paths = media_store.save_binaries([(fetched.filename, fetched.data)], key)
 
+    # Fence revocation and recheck moderation at the mutation boundary.
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
+    await require_unmoderated_action(user, session, profile_id)
     # CAS-апдейт: WHERE status IN ('scheduled','failed') — PUBLISHING/DONE дают rowcount=0.
     updated = await pub_repo.patch_scheduled_cas(
         scheduled_id,
@@ -1393,13 +1398,18 @@ async def reschedule(
 
 
 @router.delete("/api/profiles/{profile_id}/scheduled/{scheduled_id}")
-async def cancel_scheduled(profile_id: int, scheduled_id: int, session: SessionDep) -> dict:
+async def cancel_scheduled(
+    profile_id: int, scheduled_id: int, session: SessionDep, user: CurrentUser
+) -> dict:
     profile_repo, pub_repo = _repos(session, profile_id)
     await _require_profile(profile_repo, profile_id)
+    identity = await admission_identity(session, user, profile_id)
 
     post = await pub_repo.get_scheduled(scheduled_id)
     if post is None:
         raise HTTPException(status_code=404, detail="Запланированный пост не найден")
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
     if not await pub_repo.cancel_scheduled(scheduled_id):
         raise HTTPException(status_code=409, detail="Пост уже исполняется или не подлежит отмене")
     # T-209: media not deleted on cancel — retained indefinitely until T-214.
@@ -1660,7 +1670,7 @@ async def get_schedule_timezone(profile_id: int, session: SessionDep) -> Schedul
 
 @router.put("/api/profiles/{profile_id}/settings/timezone", response_model=ScheduleTimezone)
 async def set_schedule_timezone(
-    profile_id: int, body: ScheduleTimezone, session: SessionDep, _: AdminUser
+    profile_id: int, body: ScheduleTimezone, session: SessionDep, user: AdminUser
 ) -> ScheduleTimezone:
     from crosspost.db.settings_repo import ProfileSettingsRepository
 
@@ -1669,6 +1679,9 @@ async def set_schedule_timezone(
     if body.zone is None:
         raise HTTPException(status_code=422, detail="Укажите часовой пояс")
     _schedule_zone(body.zone)
+    identity = await admission_identity(session, user, profile_id)
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
     settings = ProfileSettingsRepository(session, profile_id=profile_id)
     await settings.set_schedule_timezone(body.zone)
     return body
@@ -1725,11 +1738,14 @@ async def get_moderation(profile_id: int, session: SessionDep) -> ModerationSett
 
 @router.put("/api/profiles/{profile_id}/settings/moderation", response_model=ModerationSetting)
 async def set_moderation(
-    profile_id: int, body: ModerationSetting, session: SessionDep, _: AdminUser
+    profile_id: int, body: ModerationSetting, session: SessionDep, user: AdminUser
 ) -> ModerationSetting:
     """Задать режим модерации: enabled=true → клиентские посты сначала идут на проверку."""
     from crosspost.db.settings_repo import ProfileSettingsRepository
 
+    identity = await admission_identity(session, user, profile_id)
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
     await ProfileSettingsRepository(session, profile_id=profile_id).set_client_moderation(
         body.enabled
     )
@@ -1748,11 +1764,14 @@ async def list_pending(profile_id: int, session: SessionDep, _: AdminUser) -> li
     "/api/profiles/{profile_id}/scheduled/{scheduled_id}/approve", response_model=ScheduledOut
 )
 async def approve_post(
-    profile_id: int, scheduled_id: int, session: SessionDep, _: AdminUser
+    profile_id: int, scheduled_id: int, session: SessionDep, user: AdminUser
 ) -> ScheduledOut:
     """Одобрить пост на модерации: PENDING_APPROVAL → SCHEDULED. Только admin."""
     profile_repo, pub_repo = _repos(session, profile_id)
     await _require_profile(profile_repo, profile_id)
+    identity = await admission_identity(session, user, profile_id)
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
     ok = await pub_repo.approve_pending(scheduled_id)
     if not ok:
         raise HTTPException(status_code=409, detail="Пост не найден или уже не на проверке")
@@ -1767,7 +1786,7 @@ class RejectBody(BaseModel):
 
 @router.post("/api/profiles/{profile_id}/scheduled/{scheduled_id}/reject")
 async def reject_post(
-    profile_id: int, scheduled_id: int, body: RejectBody, session: SessionDep, _: AdminUser
+    profile_id: int, scheduled_id: int, body: RejectBody, session: SessionDep, user: AdminUser
 ) -> dict:
     """Отклонить пост на модерации: PENDING_APPROVAL → CANCELLED. Только admin."""
     profile_repo, pub_repo = _repos(session, profile_id)
@@ -1777,6 +1796,9 @@ async def reject_post(
     if post is None:
         raise HTTPException(status_code=404, detail="Пост не найден")
 
+    identity = await admission_identity(session, user, profile_id)
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
     ok = await pub_repo.reject_pending(scheduled_id, body.reason)
     if not ok:
         raise HTTPException(status_code=409, detail="Пост не найден или уже не на проверке")

@@ -7,13 +7,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import text, update
+from sqlalchemy import update
 
-from crosspost.db.models import Profile, ScheduledPost
+from crosspost.db.models import ScheduledPost
 from crosspost.db.settings_repo import ProfileSettingsRepository
 from crosspost.scheduler.schedule_time import parse_instant, wall_candidates
 from crosspost.web.deps import CurrentUser, SessionDep, require_profile_access
 from crosspost.web.moderation import require_unmoderated_action
+from crosspost.web.session_fence import acquire_admission_fence, admission_identity
 
 router = APIRouter(tags=["calendar"], dependencies=[Depends(require_profile_access)])
 
@@ -40,10 +41,10 @@ async def move(
     user: CurrentUser,
     response: Response,
 ) -> MoveResult:
-    # Serialize with executor claims and changes to moderation/timezone.
-    await session.execute(text("BEGIN IMMEDIATE"))
-    if await session.get(Profile, profile_id) is None:
-        raise HTTPException(status_code=404, detail="Профиль не найден")
+    # Serialize with revocation, executor claims and moderation/timezone changes.
+    identity = await admission_identity(session, user, profile_id)
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
     await require_unmoderated_action(user, session, profile_id)
     settings = ProfileSettingsRepository(session, profile_id=profile_id)
     configured = await settings.get_schedule_timezone()

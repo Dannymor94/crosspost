@@ -378,3 +378,7 @@
 ## Unreleased — production source containment
 
 - Disable server-selected folders and remote media/table sources in production until a tenant-safe network and filesystem implementation is reviewed. Uploaded files remain supported. Scheduled edits cannot fetch replacement media or add remote article image blocks.
+
+## Unreleased — T-410 calendar mutation fence
+
+- Serialize calendar edits, cancellation, moderation decisions and schedule policy writes against revoked sessions. Preserve existing status and time CAS.
