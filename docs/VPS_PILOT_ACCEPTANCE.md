@@ -70,4 +70,4 @@ still required. Explicit owner decision before live sending or switching data.
 
 ## Source containment
 
-Production API temporarily accepts direct uploads only; remote sheet/image fetching and server-folder imports are disabled. The prior DNS check did not pin the connection and redirect handling could bypass validation. No real or legacy queued content in the pilot. Restoring remote import requires a separate SSRF-safe transport, tenant-scoped file roots and independent tests. Do not bypass with development auth mode.
+Production API temporarily accepts direct uploads only; remote sheet/image fetching and server-folder imports are disabled, including scheduled-post edits. Plain-text edits remain available. The prior DNS check did not pin the connection and redirect handling could bypass validation. No real or legacy queued content in the pilot. Restoring remote import requires a separate SSRF-safe transport, tenant-scoped file roots and independent tests. Do not bypass with development auth mode.

@@ -377,4 +377,4 @@
 
 ## Unreleased — production source containment
 
-- Disable server-selected folders and remote media/table sources in production until a tenant-safe network and filesystem implementation is reviewed. Uploaded files remain supported.
+- Disable server-selected folders and remote media/table sources in production until a tenant-safe network and filesystem implementation is reviewed. Uploaded files remain supported. Scheduled edits cannot fetch replacement media or add remote article image blocks.

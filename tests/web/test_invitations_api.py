@@ -575,13 +575,37 @@ async def test_production_client_cannot_bypass_initial_connection_gate(registrat
 
 
 async def test_production_untrusted_source_routes_fail_closed(registration, monkeypatch):
+    from datetime import datetime
+
+    from crosspost.db.publication_repo import PublicationRepository
     from crosspost.web.routes import import_plan, publish
 
-    _, client = registration
+    factory, client = registration
     async with client() as c:
         account = await _login(c, "existing", "existing-password")
         cookie = c.cookies.get("session")
         assert cookie is not None
+
+    async with factory() as session:
+        posts = PublicationRepository(session, profile_id=account["profile_id"])
+        post = await posts.create_scheduled(
+            content_type="post",
+            text="original",
+            title=None,
+            media_paths=[],
+            channels=["telegram"],
+            scheduled_at=datetime(2099, 1, 1, 10),
+        )
+        post_id = post.id
+        article = await posts.create_scheduled(
+            content_type="article",
+            text="plain",
+            title="synthetic",
+            media_paths=[],
+            channels=["telegraph"],
+            scheduled_at=datetime(2099, 1, 1, 10),
+        )
+        article_id = article.id
 
     async def forbidden(*args, **kwargs):
         raise AssertionError("Production must not access user-selected external source")
@@ -631,3 +655,22 @@ async def test_production_untrusted_source_routes_fail_closed(registration, monk
             headers=headers,
         )
         assert result.status_code == 503
+        path = base + f"/scheduled/{post_id}"
+        result = await c.patch(
+            path,
+            json={"image": "https://example.com/image.jpg", "text": "not saved"},
+            headers=headers,
+        )
+        assert result.status_code == 503
+        assert (await c.get(path)).json()["text"] == "original"
+        result = await c.patch(path, json={"text": "edited"}, headers=headers)
+        assert result.status_code == 200, result.text
+        assert (await c.get(path)).json()["text"] == "edited"
+        article_path = base + f"/scheduled/{article_id}"
+        result = await c.patch(
+            article_path,
+            json={"text": "Text\n\nhttps://example.com/image.jpg"},
+            headers=headers,
+        )
+        assert result.status_code == 503
+        assert (await c.get(article_path)).json()["text"] == "plain"

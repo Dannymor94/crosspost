@@ -1315,6 +1315,13 @@ async def reschedule(
     if str(post.status) not in {"scheduled", "failed"}:
         raise HTTPException(status_code=409, detail="Пост не подлежит редактированию")
 
+    if body.image is not None:
+        require_external_sources()
+    effective_text = body.text if body.text is not None else post.text
+    check_content_sources(
+        "", post.article_text or (effective_text if post.content_type == "article" else "")
+    )
+
     # Валидация каналов и capability ДО CAS и ДО скачивания медиа — 422 не меняет данные.
     effective_channels = body.channels if body.channels is not None else list(post.channels or [])
     try:

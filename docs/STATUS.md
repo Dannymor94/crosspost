@@ -335,4 +335,4 @@ Draft scope and operation recovery proof v2 include session generation. SQLite w
 
 ## T-410 external source pilot containment (draft)
 
-Production API disallows user-selected server filesystem folders and remote media/table fetch; direct file uploads and plain-text previews remain available. Article URL media is blocked before scheduling or immediate admission. This is containment, not complete SSRF remediation: DNS pinning, redirect checks, tenant file namespace and older scheduled content need separately reviewed restoration. Synthetic pilot must use new volumes and no live dispatch. CI pending.
+Production API disallows user-selected server filesystem folders and remote media/table fetch; direct file uploads and plain-text previews remain available. Article URL media is blocked before scheduling or immediate admission; scheduled edits cannot fetch replacement media or introduce article image URLs. This is containment, not complete SSRF remediation: DNS pinning, redirect checks, tenant file namespace and older scheduled content need separately reviewed restoration. Synthetic pilot must use new volumes and no live dispatch. CI pending.
