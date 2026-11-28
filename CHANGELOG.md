@@ -382,3 +382,7 @@
 ## Unreleased — T-410 calendar mutation fence
 
 - Serialize calendar edits, cancellation, moderation decisions and schedule policy writes against revoked sessions. Preserve existing status and time CAS.
+
+## Unreleased — T-515 connection recovery UX
+
+- Refresh self-service capabilities together with channel state; distinguish disabled and unavailable, block blind resubmission after unknown connection result and require confirmed Telegram cancellation.

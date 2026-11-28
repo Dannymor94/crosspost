@@ -340,3 +340,7 @@ Production API disallows user-selected server filesystem folders and remote medi
 ## T-410 calendar and moderation mutation fence (draft)
 
 Calendar move, scheduled edit/cancel, approve/reject and profile timezone/moderation writes now share the session/profile-incarnation writer fence. Scheduled edit rechecks moderation under the writer lock. No change to scheduling policy, retry semantics or live dispatch. File-backed synthetic regression covers revocation before each write; CI/independent QA pending. Other mutation families still require separate review.
+
+## T-515 client connection recovery UX (draft)
+
+Client refresh now reloads both saved channel states and self-service capabilities, distinguishes unavailable capabilities from request errors, and keeps unsupported/unknown modes fail-closed. API initial connection with unknown/conflicting result disables resubmission until explicit refresh; Telegram cancellation only reports success after confirmed response. No new provider rights, browser self-service or enabled flags. Synthetic projection regression added; CI/independent QA pending.
