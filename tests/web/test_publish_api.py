@@ -3661,6 +3661,7 @@ async def test_revocation_wins_before_draft_write(fenced_client, fenced_factory,
     assert fresh["scope"] != old["scope"]
     assert fresh["data"] is None
 
+
 @pytest.mark.parametrize("recorded", [True, False])
 async def test_relogin_preserves_consumed_draft_without_restoring_old_proof(
     fenced_client, fenced_factory, recorded
@@ -3693,7 +3694,9 @@ async def test_relogin_preserves_consumed_draft_without_restoring_old_proof(
             sent = await client.post(base + "/publish", data=data, headers=headers)
             assert sent.status_code == 200, sent.text
         else:
-            with patch("crosspost.web.routes.publish._save_media", side_effect=RuntimeError("crash")):
+            with patch(
+                "crosspost.web.routes.publish._save_media", side_effect=RuntimeError("crash")
+            ):
                 with pytest.raises(RuntimeError, match="crash"):
                     await client.post(base + "/publish", data=data, headers=headers)
 
