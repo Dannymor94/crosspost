@@ -47,6 +47,11 @@ from crosspost.scheduler.schedule_time import wall_candidates
 from crosspost.web import media as media_store
 from crosspost.web.deps import CurrentUser, SessionDep, require_profile_access
 from crosspost.web.moderation import require_unmoderated_action
+from crosspost.web.source_gate import (
+    check_content_sources,
+    external_sources_allowed,
+    require_external_sources,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["import"], dependencies=[Depends(require_profile_access)])
@@ -156,6 +161,7 @@ async def _load_table_bytes(table: UploadFile | None, sheet_url: str | None) -> 
             status_code=422, detail="Выберите один источник: файл ИЛИ ссылку на таблицу."
         )
     if has_link:
+        require_external_sources()
         try:
             data = await fetch_sheet_csv(sheet_url.strip())  # type: ignore[union-attr]
         except RemoteTableError as exc:
@@ -376,7 +382,7 @@ async def import_preview(
         interval_n=interval_n,
         weekdays_csv=weekdays_csv,
     )
-    folder = await settings.get_media_folder()
+    folder = await settings.get_media_folder() if external_sources_allowed() else ""
     report = build_plan(rows, file_list, rule, folder_configured=bool(folder))
     if zone is not None:
         _resolve_import_times(report, zone, datetime.now(UTC))
@@ -434,9 +440,6 @@ async def import_commit(
     explicit_mapping = _parse_mapping(column_mapping)
     mapping = explicit_mapping or await settings.get_column_mapping()
     rows = _parse_table_or_422(data, filename, mapping=mapping)
-    if explicit_mapping:
-        await settings.set_column_mapping(explicit_mapping)
-
     # Индекс загруженных файлов: lower(basename) → UploadFile
     real_media = [f for f in (media or []) if getattr(f, "filename", None)]
     available_names = [f.filename for f in real_media if f.filename]  # имена для build_plan
@@ -451,10 +454,20 @@ async def import_commit(
         interval_n=interval_n,
         weekdays_csv=weekdays_csv,
     )
-    folder = await settings.get_media_folder()
+    folder = await settings.get_media_folder() if external_sources_allowed() else ""
     report = build_plan(rows, available_names, rule, folder_configured=bool(folder))
     if zone is not None:
         _resolve_import_times(report, zone, datetime.now(UTC))
+
+    if not external_sources_allowed():
+        for row in report.resolved:
+            if row.media_source not in ("", "upload"):
+                require_external_sources()
+            check_content_sources(
+                "", row.article_text or (row.text if content_type == "article" else "")
+            )
+    if explicit_mapping:
+        await settings.set_column_mapping(explicit_mapping)
 
     problems: list[RowProblem] = list(report.problems)
     commit_warnings: list[RowProblem] = list(report.warnings)
@@ -563,7 +576,7 @@ async def get_import_settings(profile_id: int, session: SessionDep) -> SettingsO
     """Настройки импорта профиля: папка-источник картинок + сохранённый маппинг колонок."""
     settings = ProfileSettingsRepository(session, profile_id=profile_id)
     return SettingsOut(
-        media_folder=await settings.get_media_folder(),
+        media_folder=await settings.get_media_folder() if external_sources_allowed() else "",
         column_mapping=await settings.get_column_mapping(),
     )
 
@@ -575,10 +588,12 @@ async def put_import_settings(
     """Сохранить настройки импорта (папка и/или маппинг). Не заданные поля не трогаем."""
     settings = ProfileSettingsRepository(session, profile_id=profile_id)
     if body.media_folder is not None:
+        if body.media_folder.strip():
+            require_external_sources()
         await settings.set_media_folder(body.media_folder.strip())
     if body.column_mapping is not None:
         await settings.set_column_mapping(body.column_mapping)
     return SettingsOut(
-        media_folder=await settings.get_media_folder(),
+        media_folder=await settings.get_media_folder() if external_sources_allowed() else "",
         column_mapping=await settings.get_column_mapping(),
     )

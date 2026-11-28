@@ -64,3 +64,8 @@ Actual mobile browser onboarding for VK/Yandex, real Telegram/Instagram/Telegrap
 permissions, physical device acceptance, encrypted offsite backup and real-data
 isolated restore, production RPO/RTO, key escrow and per-channel live smoke are
 still required. Explicit owner decision before live sending or switching data.
+
+
+## Source containment
+
+Production API temporarily accepts direct uploads only; remote sheet/image fetching and server-folder imports are disabled. The prior DNS check did not pin the connection and redirect handling could bypass validation. No real or legacy queued content in the pilot. Restoring remote import requires a separate SSRF-safe transport, tenant-scoped file roots and independent tests. Do not bypass with development auth mode.

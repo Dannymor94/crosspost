@@ -373,3 +373,8 @@
 ## Unreleased — T-410 session admission fence
 
 - Serialize draft writes and publication/schedule admission against session revocation and profile replacement. Version draft/recovery scopes to include session generation. Retain old records, require history reconciliation before resend.
+
+
+## Unreleased — production source containment
+
+- Disable server-selected folders and remote media/table sources in production until a tenant-safe network and filesystem implementation is reviewed. Uploaded files remain supported.

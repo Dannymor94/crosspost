@@ -79,6 +79,12 @@ from crosspost.web.operation_admission import (
 )
 from crosspost.web.session_fence import acquire_admission_fence, admission_identity
 from crosspost.web.signed_media import redact_media_tokens
+from crosspost.web.source_gate import (
+    SOURCE_DISABLED,
+    check_content_sources,
+    external_sources_allowed,
+    require_external_sources,
+)
 
 logger = logging.getLogger(__name__)
 _PLATFORM_RANK: dict[str, int] = {p: i for i, p in enumerate(PLATFORM_ORDER)}
@@ -395,6 +401,7 @@ async def resolve_media_preview(
     Raises 422 with the server's reason on SSRF, unreachable, oversized, path-escape.
     Cap: 1 MB (preview only — publish re-fetches at full size).
     """
+    require_external_sources()
     if not image.strip():
         raise HTTPException(status_code=422, detail="image: URL не указан")
     from crosspost.db.settings_repo import ProfileSettingsRepository
@@ -443,6 +450,11 @@ async def preview_article_blocks(
             if isinstance(block, ParagraphBlock):
                 result.append(PreviewBlock(type="p", index=i, text=block.text))
             else:
+                if not external_sources_allowed():
+                    result.append(
+                        PreviewBlock(type="img", index=i, url=block.url, error=SOURCE_DISABLED)
+                    )
+                    continue
                 try:
                     data_uri = await _fetch_preview_data_uri(block.url, client=client)
                     result.append(
@@ -603,6 +615,9 @@ async def publish_now(
     image: str = Form(""),  # URL / Яндекс.Диск / имя файла — альтернатива file upload
     media: list[UploadFile] = File(default=[]),  # noqa: B008
 ) -> PublishResult:
+    check_content_sources(
+        image, article_text or (text if content_type == "article" else "")
+    )
     profile_repo, pub_repo = _repos(session, profile_id)
     await _require_profile(profile_repo, profile_id)
     identity = await admission_identity(session, user, profile_id)
@@ -913,6 +928,9 @@ async def schedule_post(
     image: str = Form(""),  # URL / Яндекс.Диск / имя файла — альтернатива file upload
     media: list[UploadFile] = File(default=[]),  # noqa: B008
 ) -> ScheduledOut:
+    check_content_sources(
+        image, article_text or (text if content_type == "article" else "")
+    )
     profile_repo, pub_repo = _repos(session, profile_id)
     await _require_profile(profile_repo, profile_id)
     identity = await admission_identity(session, user, profile_id)
