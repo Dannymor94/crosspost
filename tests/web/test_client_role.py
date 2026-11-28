@@ -172,6 +172,9 @@ def test_private_draft_cas_and_account_isolation(seeded_app):
     c.post("/api/auth/login", json={"login": "admin", "password": "adminpass"})
     current = c.get(url).json()
     assert current["data"]["text"] == "private admin draft"
+    assert current["revision"] == saved.json()["revision"]
+    assert current["scope"] != saved.json()["scope"]
+    assert c.put(url, json=saved.json()).status_code == 409
     cleared = c.put(url, json={**current, "data": None})
     assert cleared.status_code == 200
     assert c.get(url).json()["data"] is None

@@ -3660,3 +3660,66 @@ async def test_revocation_wins_before_draft_write(fenced_client, fenced_factory,
     fresh = (await client.get(path)).json()
     assert fresh["scope"] != old["scope"]
     assert fresh["data"] is None
+
+@pytest.mark.parametrize("recorded", [True, False])
+async def test_relogin_preserves_consumed_draft_without_restoring_old_proof(
+    fenced_client, fenced_factory, recorded
+):
+    client, factory = fenced_client, fenced_factory
+    pid = await _make_profile_with_live(factory, ["telegram"])
+    base = f"/api/profiles/{pid}"
+    path = base + "/editor-draft"
+    initial = (await client.get(path)).json()
+    saved = await client.put(
+        path,
+        json={
+            "scope": initial["scope"],
+            "revision": None,
+            "data": {"text": "once", "targets": ["telegram::"]},
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    draft = saved.json()
+    headers = {
+        "Idempotency-Key": draft["revision"],
+        "Idempotency-Recovery": "b" * 64,
+        "X-Draft-Scope": draft["scope"],
+        "X-Draft-Revision": draft["revision"],
+    }
+    data = {"text": "once", "channels": '["telegram"]'}
+    ctx, calls = _patch_adapters_by_target({("telegram", ""): _MockAdapter("telegram")})
+    with ctx:
+        if recorded:
+            sent = await client.post(base + "/publish", data=data, headers=headers)
+            assert sent.status_code == 200, sent.text
+        else:
+            with patch("crosspost.web.routes.publish._save_media", side_effect=RuntimeError("crash")):
+                with pytest.raises(RuntimeError, match="crash"):
+                    await client.post(base + "/publish", data=data, headers=headers)
+
+        assert (await client.post("/api/auth/logout")).status_code == 200
+        login = await client.post(
+            "/api/auth/login", json={"login": "admin", "password": "adminpass"}
+        )
+        assert login.status_code == 200, login.text
+        fresh = (await client.get(path)).json()
+        assert fresh["scope"] != draft["scope"]
+        assert fresh["revision"] == draft["revision"]
+        assert fresh["data"] == draft["data"]
+        assert fresh["operation_state"] == ("recorded" if recorded else "used")
+        assert (await client.put(path, json=draft)).status_code == 409
+        assert (await client.post(base + "/publish", data=data, headers=headers)).status_code == 409
+        new_headers = {**headers, "X-Draft-Scope": fresh["scope"]}
+        assert (
+            await client.get(
+                base + "/operation-status",
+                headers={k: v for k, v in headers.items() if not k.startswith("X-Draft-")},
+            )
+        ).status_code == 404
+        assert (
+            await client.post(base + "/publish", data=data, headers=new_headers)
+        ).status_code == 409
+        assert (await client.put(path, json=fresh)).status_code == 409
+        cleared = await client.put(path, json={**fresh, "data": None})
+        assert cleared.status_code == (200 if recorded else 409)
+    assert len(calls) == (1 if recorded else 0)
