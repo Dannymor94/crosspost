@@ -3792,7 +3792,9 @@ async def test_revocation_wins_before_calendar_mutation(
     monkeypatch.setattr(calendar_actions, "acquire_admission_fence", revoke_first)
     base = f"/api/profiles/{pid}"
     path = (
-        base + suffix if suffix.startswith("/settings/") else base + f"/scheduled/{post_id}" + suffix
+        base + suffix
+        if suffix.startswith("/settings/")
+        else base + f"/scheduled/{post_id}" + suffix
     )
     kwargs = {"json": payload} if payload is not None else {}
     result = await client.request(method, path, **kwargs)
