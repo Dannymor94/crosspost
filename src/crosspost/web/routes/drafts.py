@@ -49,11 +49,11 @@ class DraftWrite(BaseModel):
     data: DraftData | None
 
 
-def _scope(user: User, profile: Profile) -> str:
-    # Password rotation and identity replacement invalidate the previous scope.
+def _storage_scope(user: User, profile: Profile) -> str:
+    # Preserve the private account/profile draft across ordinary logout, but
+    # isolate password rotation, changed roles/bindings and identity replacement.
     payload = [
-        "editor-draft-v2",
-        user.session_generation,
+        "editor-draft-v1",
         user.id,
         user.created_at.isoformat(),
         user.password_hash,
@@ -65,11 +65,16 @@ def _scope(user: User, profile: Profile) -> str:
     return hashlib.sha256(json.dumps(payload).encode()).hexdigest()
 
 
-async def _identity(session: SessionDep, user: User, profile_id: int) -> str:
+async def _identities(session: SessionDep, user: User, profile_id: int) -> tuple[str, str]:
     profile = await session.get(Profile, profile_id)
     if profile is None:
         raise HTTPException(status_code=404, detail="Профиль не найден")
-    return _scope(user, profile)
+    storage = _storage_scope(user, profile)
+    # Only the public admission scope rotates on session revocation. A fresh
+    # login can read the original revision, including its consumed state.
+    payload = ["editor-admission-v2", storage, user.session_generation]
+    scope = hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+    return scope, storage
 
 
 def _operation_state(
@@ -95,10 +100,10 @@ async def get_draft(
     response.headers["Cache-Control"] = "no-store"
     if expected_actor is not None and expected_actor != user.id:
         raise HTTPException(status_code=409, detail="Аккаунт изменился")
-    scope = await _identity(session, user, profile_id)
+    scope, storage_scope = await _identities(session, user, profile_id)
     row = await session.scalar(
         select(EditorDraft).where(
-            EditorDraft.scope == scope,
+            EditorDraft.scope == storage_scope,
             EditorDraft.user_id == user.id,
             EditorDraft.profile_id == profile_id,
         )
@@ -122,7 +127,7 @@ async def put_draft(
     profile_id: int, body: DraftWrite, session: SessionDep, user: CurrentUser, response: Response
 ) -> DraftOut:
     response.headers["Cache-Control"] = "no-store"
-    scope = await _identity(session, user, profile_id)
+    scope, storage_scope = await _identities(session, user, profile_id)
     if not hmac.compare_digest(scope, body.scope):
         raise HTTPException(status_code=409, detail="Аккаунт или профиль изменился")
     if body.data is not None and any(len(key) > 512 for key in body.data.targets):
@@ -136,7 +141,7 @@ async def put_draft(
     if body.data is None and body.revision is not None:
         row = await session.scalar(
             select(EditorDraft).where(
-                EditorDraft.scope == scope,
+                EditorDraft.scope == storage_scope,
                 EditorDraft.revision == body.revision,
                 EditorDraft.user_id == actor_id,
                 EditorDraft.profile_id == profile_id,
@@ -159,7 +164,11 @@ async def put_draft(
         create_stmt = (
             insert(EditorDraft)
             .values(
-                scope=scope, user_id=actor_id, profile_id=profile_id, revision=revision, data=data
+                scope=storage_scope,
+                user_id=actor_id,
+                profile_id=profile_id,
+                revision=revision,
+                data=data,
             )
             .on_conflict_do_nothing(index_elements=["scope"])
             .returning(EditorDraft.revision)
@@ -185,7 +194,7 @@ async def put_draft(
         update_stmt = (
             sql_update(EditorDraft)
             .where(
-                EditorDraft.scope == scope,
+                EditorDraft.scope == storage_scope,
                 EditorDraft.user_id == actor_id,
                 EditorDraft.profile_id == profile_id,
                 EditorDraft.revision == body.revision,

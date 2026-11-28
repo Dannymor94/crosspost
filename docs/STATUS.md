@@ -330,7 +330,7 @@ Original independently reviewed recovery script/tests from #47 retained byte-for
 
 ## T-410 session admission fence (draft)
 
-Draft scope and operation recovery proof v2 include session generation. SQLite writer fence checks account incarnation, role, binding, generation and profile incarnation before draft CAS or new publication/schedule admission. A committed admission can finish after revocation; no blind retry. Old drafts/proofs become inaccessible after logout or upgrade; inspect publication history before sending again. Existing rows retained. Other mutation endpoints and independent QA remain gates. No deployment.
+Draft scope and operation recovery proof v2 include session generation. SQLite writer fence checks account incarnation, role, binding, generation and profile incarnation before draft CAS or new publication/schedule admission. A committed admission can finish after revocation; no blind retry. The public admission scope and recovery proofs rotate on logout; the private account/profile draft retains its original revision and consumed state after re-login. Password rotation and identity replacement still isolate old drafts. Unknown results cannot be cleared or replayed; inspect publication history before sending again. Existing rows retained. Other mutation endpoints and independent QA remain gates. No deployment.
 
 
 ## T-410 external source pilot containment (draft)

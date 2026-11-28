@@ -100,11 +100,12 @@ async def draft_binding(
         or recovery_secret is None
     ):
         raise HTTPException(status_code=422, detail="Invalid draft operation binding")
-    from crosspost.web.routes.drafts import _identity
+    from crosspost.web.routes.drafts import _identities
 
-    if scope != await _identity(session, user, profile_id):
+    current_scope, storage_scope = await _identities(session, user, profile_id)
+    if scope != current_scope:
         raise operation_conflict()
-    return DraftBinding(scope, revision)
+    return DraftBinding(storage_scope, revision)
 
 
 async def fence_draft(

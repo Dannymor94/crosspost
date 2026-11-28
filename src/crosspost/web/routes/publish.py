@@ -615,9 +615,7 @@ async def publish_now(
     image: str = Form(""),  # URL / Яндекс.Диск / имя файла — альтернатива file upload
     media: list[UploadFile] = File(default=[]),  # noqa: B008
 ) -> PublishResult:
-    check_content_sources(
-        image, article_text or (text if content_type == "article" else "")
-    )
+    check_content_sources(image, article_text or (text if content_type == "article" else ""))
     profile_repo, pub_repo = _repos(session, profile_id)
     await _require_profile(profile_repo, profile_id)
     identity = await admission_identity(session, user, profile_id)
@@ -928,9 +926,7 @@ async def schedule_post(
     image: str = Form(""),  # URL / Яндекс.Диск / имя файла — альтернатива file upload
     media: list[UploadFile] = File(default=[]),  # noqa: B008
 ) -> ScheduledOut:
-    check_content_sources(
-        image, article_text or (text if content_type == "article" else "")
-    )
+    check_content_sources(image, article_text or (text if content_type == "article" else ""))
     profile_repo, pub_repo = _repos(session, profile_id)
     await _require_profile(profile_repo, profile_id)
     identity = await admission_identity(session, user, profile_id)

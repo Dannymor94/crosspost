@@ -606,7 +606,10 @@ async def test_production_untrusted_source_routes_fail_closed(registration, monk
             assert result.status_code == 503
         result = await c.post(
             base + "/import/preview",
-            data={"sheet_url": "https://docs.google.com/spreadsheets/d/demo/edit", "filenames": "[]"},
+            data={
+                "sheet_url": "https://docs.google.com/spreadsheets/d/demo/edit",
+                "filenames": "[]",
+            },
             headers=headers,
         )
         assert result.status_code == 503

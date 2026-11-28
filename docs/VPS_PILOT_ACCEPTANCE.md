@@ -9,8 +9,10 @@ has requested a closed pilot, not live publishing or production data migration.
   Docker results (Python 3.11/3.13, Chromium tests, Docker TLS, isolated recovery).
 - Targeted independent review of session revocation admission in #89: file-backed
   SQLite, both race orders, bound/keyed/legacy, old scope/proof isolation, no
-  dispatch if revocation won, no resend of unknown effects. Review prior approved
-  evidence instead of repeating unchanged checks.
+  dispatch if revocation won, no resend of unknown effects. Verify ordinary
+  re-login retains the draft revision and consumed state but invalidates stale
+  admission scopes and recovery proofs. Review prior approved evidence instead
+  of repeating unchanged checks.
 - Review remaining privileged mutations, cross-tab state, target validation,
   network ingress/egress, SSRF, resource bounds, secret/log leakage. Record
   unresolved P0/P1 and do not deploy if any affect even a synthetic closed pilot.
