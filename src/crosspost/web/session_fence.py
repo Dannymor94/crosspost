@@ -42,9 +42,7 @@ async def admission_identity(
     )
 
 
-async def acquire_admission_fence(
-    session: AsyncSession, identity: AdmissionIdentity
-) -> None:
+async def acquire_admission_fence(session: AsyncSession, identity: AdmissionIdentity) -> None:
     """Caller ends read transaction first; holds SQLite writer until admission commits."""
     await session.execute(text("BEGIN IMMEDIATE"))
     allowed = await session.scalar(

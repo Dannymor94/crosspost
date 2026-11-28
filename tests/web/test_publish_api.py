@@ -47,6 +47,16 @@ async def factory():
 
 
 @pytest_asyncio.fixture
+async def fenced_factory(tmp_path):
+    engine = await create_engine_and_tables(f"sqlite+aiosqlite:///{tmp_path / 'fence.sqlite3'}")
+    f: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
+    deps.set_session_factory(f)
+    yield f
+    await engine.dispose()
+    publish._RUNS.clear()
+
+
+@pytest_asyncio.fixture
 async def client(factory) -> AsyncGenerator[AsyncClient, None]:
     @asynccontextmanager
     async def _lifespan(app):
@@ -3544,29 +3554,66 @@ async def test_editor_incomplete_durable_receipt_does_not_clear_draft(client, fa
     assert cleared.status_code == 409
 
 
-@pytest.mark.parametrize("keyed", [False, True])
-async def test_revocation_wins_before_publication_admission(client, factory, monkeypatch, keyed):
-    from sqlalchemy import select, update
+@pytest_asyncio.fixture
+async def fenced_client(fenced_factory):
+    from crosspost.auth.sessions import sign_session
+    from crosspost.db.models import Role
+    from crosspost.db.user_repo import UserRepository
+    from crosspost.web.routes import auth
 
-    from crosspost.db.models import PublicationOperation, User
+    app = FastAPI()
+    for r in (profiles, channels, tg_login, publish, drafts, auth):
+        app.include_router(r.router)
+    async with fenced_factory() as session:
+        admin = await UserRepository(session).create_user("admin", "adminpass", role=Role.ADMIN)
+        cookie = sign_session(admin.id)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        c.cookies.set("session", cookie)
+        yield c
+
+
+@pytest.mark.parametrize("mode", ["legacy", "keyed", "bound"])
+async def test_revocation_wins_before_publication_admission(
+    fenced_client, fenced_factory, monkeypatch, mode
+):
+    from sqlalchemy import select
+
+    from crosspost.db.models import PublicationOperation
+    from crosspost.db.user_repo import UserRepository
     from crosspost.web import operation_admission, session_fence
 
+    client, factory = fenced_client, fenced_factory
     pid = await _make_profile_with_live(factory, ["telegram"])
     original = session_fence.acquire_admission_fence
 
     async def revoke_first(session, identity):
         async with factory() as other:
-            await other.execute(
-                update(User)
-                .where(User.id == identity.actor_id)
-                .values(session_generation=identity.generation + 1)
+            assert await UserRepository(other).revoke_sessions(
+                identity.actor_id, generation=identity.generation
             )
-            await other.commit()
         await original(session, identity)
 
     monkeypatch.setattr(publish, "acquire_admission_fence", revoke_first)
     monkeypatch.setattr(operation_admission, "acquire_admission_fence", revoke_first)
-    headers = {"Idempotency-Key": "a" * 32} if keyed else {}
+    headers = {"Idempotency-Key": "a" * 32} if mode == "keyed" else {}
+    if mode == "bound":
+        path = f"/api/profiles/{pid}/editor-draft"
+        old = (await client.get(path)).json()
+        saved = await client.put(
+            path,
+            json={
+                "scope": old["scope"],
+                "revision": None,
+                "data": {"text": "synthetic", "targets": ["telegram::"]},
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        headers = {
+            "Idempotency-Key": saved.json()["revision"],
+            "Idempotency-Recovery": "b" * 64,
+            "X-Draft-Scope": old["scope"],
+            "X-Draft-Revision": saved.json()["revision"],
+        }
     ctx, calls = _patch_adapters_by_target({("telegram", ""): _MockAdapter("telegram")})
     with ctx:
         response = await client.post(
@@ -3580,25 +3627,24 @@ async def test_revocation_wins_before_publication_admission(client, factory, mon
         assert await session.scalar(select(PublicationOperation)) is None
 
 
-async def test_revocation_wins_before_draft_write(client, factory, monkeypatch):
-    from sqlalchemy import select, update
+async def test_revocation_wins_before_draft_write(fenced_client, fenced_factory, monkeypatch):
+    from sqlalchemy import select
 
     from crosspost.auth.sessions import sign_session
     from crosspost.db.models import EditorDraft, User
+    from crosspost.db.user_repo import UserRepository
     from crosspost.web.session_fence import acquire_admission_fence
 
+    client, factory = fenced_client, fenced_factory
     pid = await _make_profile_with_live(factory, ["telegram"])
     path = f"/api/profiles/{pid}/editor-draft"
     old = (await client.get(path)).json()
 
     async def revoke_first(session, identity):
         async with factory() as other:
-            await other.execute(
-                update(User)
-                .where(User.id == identity.actor_id)
-                .values(session_generation=identity.generation + 1)
+            assert await UserRepository(other).revoke_sessions(
+                identity.actor_id, generation=identity.generation
             )
-            await other.commit()
         await acquire_admission_fence(session, identity)
 
     monkeypatch.setattr(drafts, "acquire_admission_fence", revoke_first)
