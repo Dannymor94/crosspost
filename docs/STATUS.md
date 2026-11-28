@@ -331,3 +331,8 @@ Original independently reviewed recovery script/tests from #47 retained byte-for
 ## T-410 session admission fence (draft)
 
 Draft scope and operation recovery proof v2 include session generation. SQLite writer fence checks account incarnation, role, binding, generation and profile incarnation before draft CAS or new publication/schedule admission. A committed admission can finish after revocation; no blind retry. The public admission scope and recovery proofs rotate on logout; the private account/profile draft retains its original revision and consumed state after re-login. Password rotation and identity replacement still isolate old drafts. Unknown results cannot be cleared or replayed; inspect publication history before sending again. Existing rows retained. Other mutation endpoints and independent QA remain gates. No deployment.
+
+
+## T-410 external source pilot containment (draft)
+
+Production API disallows user-selected server filesystem folders and remote media/table fetch; direct file uploads and plain-text previews remain available. Article URL media is blocked before scheduling or immediate admission; scheduled edits cannot fetch replacement media or introduce article image URLs. This is containment, not complete SSRF remediation: DNS pinning, redirect checks, tenant file namespace and older scheduled content need separately reviewed restoration. Synthetic pilot must use new volumes and no live dispatch. CI pending.

@@ -572,3 +572,105 @@ async def test_production_client_cannot_bypass_initial_connection_gate(registrat
         ):
             response = await c.post(base + "/" + path, json=body, headers=headers)
             assert response.status_code == 403, (path, response.text)
+
+
+async def test_production_untrusted_source_routes_fail_closed(registration, monkeypatch):
+    from datetime import datetime
+
+    from crosspost.db.publication_repo import PublicationRepository
+    from crosspost.web.routes import import_plan, publish
+
+    factory, client = registration
+    async with client() as c:
+        account = await _login(c, "existing", "existing-password")
+        cookie = c.cookies.get("session")
+        assert cookie is not None
+
+    async with factory() as session:
+        posts = PublicationRepository(session, profile_id=account["profile_id"])
+        post = await posts.create_scheduled(
+            content_type="post",
+            text="original",
+            title=None,
+            media_paths=[],
+            channels=["telegram"],
+            scheduled_at=datetime(2099, 1, 1, 10),
+        )
+        post_id = post.id
+        article = await posts.create_scheduled(
+            content_type="article",
+            text="plain",
+            title="synthetic",
+            media_paths=[],
+            channels=["telegraph"],
+            scheduled_at=datetime(2099, 1, 1, 10),
+        )
+        article_id = article.id
+
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("Production must not access user-selected external source")
+
+    monkeypatch.setattr(publish, "fetch_media", forbidden)
+    monkeypatch.setattr(import_plan, "fetch_media", forbidden)
+    monkeypatch.setattr(import_plan, "fetch_sheet_csv", forbidden)
+    monkeypatch.setenv("CROSSPOST_AUTH_MODE", "production")
+    monkeypatch.setenv("CROSSPOST_AUTH_ORIGIN", "https://test")
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="https://test") as c:
+        c.cookies.set("session", cookie)
+        headers = {"X-CSRF-Token": (await c.get("/api/auth/csrf")).json()["token"]}
+        base = f"/api/profiles/{account['profile_id']}"
+        result = await c.put(
+            base + "/import/settings", json={"media_folder": "/app/runtime"}, headers=headers
+        )
+        assert result.status_code == 503
+        for image in ("db.sqlite3", "https://example.com/image.jpg"):
+            result = await c.post(
+                base + "/publish/resolve-media", data={"image": image}, headers=headers
+            )
+            assert result.status_code == 503
+        result = await c.post(
+            base + "/import/preview",
+            data={
+                "sheet_url": "https://docs.google.com/spreadsheets/d/demo/edit",
+                "filenames": "[]",
+            },
+            headers=headers,
+        )
+        assert result.status_code == 503
+        result = await c.post(
+            base + "/publish/preview-blocks",
+            data={"text": "Text\n\nhttps://example.com/image.jpg"},
+            headers=headers,
+        )
+        assert result.status_code == 200
+        assert any(row["type"] == "img" and row["error"] for row in result.json())
+        result = await c.post(
+            base + "/scheduled",
+            data={
+                "scheduled_at": "2099-01-01T10:00:00",
+                "channels": '["telegram"]',
+                "text": "synthetic",
+                "image": "db.sqlite3",
+            },
+            headers=headers,
+        )
+        assert result.status_code == 503
+        path = base + f"/scheduled/{post_id}"
+        result = await c.patch(
+            path,
+            json={"image": "https://example.com/image.jpg", "text": "not saved"},
+            headers=headers,
+        )
+        assert result.status_code == 503
+        assert (await c.get(path)).json()["text"] == "original"
+        result = await c.patch(path, json={"text": "edited"}, headers=headers)
+        assert result.status_code == 200, result.text
+        assert (await c.get(path)).json()["text"] == "edited"
+        article_path = base + f"/scheduled/{article_id}"
+        result = await c.patch(
+            article_path,
+            json={"text": "Text\n\nhttps://example.com/image.jpg"},
+            headers=headers,
+        )
+        assert result.status_code == 503
+        assert (await c.get(article_path)).json()["text"] == "plain"

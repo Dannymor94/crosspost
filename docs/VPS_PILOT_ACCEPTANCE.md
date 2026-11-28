@@ -9,8 +9,10 @@ has requested a closed pilot, not live publishing or production data migration.
   Docker results (Python 3.11/3.13, Chromium tests, Docker TLS, isolated recovery).
 - Targeted independent review of session revocation admission in #89: file-backed
   SQLite, both race orders, bound/keyed/legacy, old scope/proof isolation, no
-  dispatch if revocation won, no resend of unknown effects. Review prior approved
-  evidence instead of repeating unchanged checks.
+  dispatch if revocation won, no resend of unknown effects. Verify ordinary
+  re-login retains the draft revision and consumed state but invalidates stale
+  admission scopes and recovery proofs. Review prior approved evidence instead
+  of repeating unchanged checks.
 - Review remaining privileged mutations, cross-tab state, target validation,
   network ingress/egress, SSRF, resource bounds, secret/log leakage. Record
   unresolved P0/P1 and do not deploy if any affect even a synthetic closed pilot.
@@ -64,3 +66,8 @@ Actual mobile browser onboarding for VK/Yandex, real Telegram/Instagram/Telegrap
 permissions, physical device acceptance, encrypted offsite backup and real-data
 isolated restore, production RPO/RTO, key escrow and per-channel live smoke are
 still required. Explicit owner decision before live sending or switching data.
+
+
+## Source containment
+
+Production API temporarily accepts direct uploads only; remote sheet/image fetching and server-folder imports are disabled, including scheduled-post edits. Plain-text edits remain available. The prior DNS check did not pin the connection and redirect handling could bypass validation. No real or legacy queued content in the pilot. Restoring remote import requires a separate SSRF-safe transport, tenant-scoped file roots and independent tests. Do not bypass with development auth mode.
