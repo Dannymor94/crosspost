@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from crosspost.db.engine import create_engine_and_tables
 from crosspost.db.models import Profile, Role, ScheduledPost, User
 from crosspost.db.settings_repo import ProfileSettingsRepository
+from crosspost.db.user_repo import UserRepository
 from crosspost.web import deps
 from crosspost.web.app import create_app
 
@@ -42,6 +43,10 @@ async def test_calendar_move_stale_claim_and_policy(tmp_path):
                     )
                 )
             await session.commit()
+            user = await UserRepository(session).create_user(
+                "client", "test-password", role=Role.CLIENT, profile_id=1
+            )
+            actor_id = user.id
             await ProfileSettingsRepository(session, profile_id=1).set_schedule_timezone(
                 "Europe/Berlin"
             )
@@ -51,7 +56,10 @@ async def test_calendar_move_stale_claim_and_policy(tmp_path):
                 yield session
 
         async def actor():
-            return User(id=1, login="client", role=Role.CLIENT, profile_id=1, password_hash="x")
+            async with AsyncSession(engine) as session:
+                user = await session.get(User, actor_id)
+                assert user is not None
+                return user
 
         app = create_app()
         app.dependency_overrides[deps.get_session] = get_session
