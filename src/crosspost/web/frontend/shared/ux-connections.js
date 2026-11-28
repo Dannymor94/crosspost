@@ -115,7 +115,7 @@
         flow?h("button",{className:"cp-button",type:"button",disabled:busy,onClick:cancel},"Отменить вход"):null,
         step==="failed"?h("button",{className:"cp-button",type:"button",disabled:busy,onClick:onDone},"Обновить состояния"):null);
     }
-    function InitialConnection({pid,channel,onDone}) {
+    function InitialConnection({pid,channel,onDone,onBlocked}) {
       const [token,setToken]=hooks.useState(""),[ig,setIg]=hooks.useState("");
       const [busy,setBusy]=hooks.useState(false),[message,setMessage]=hooks.useState("");
       const [blocked,setBlocked]=hooks.useState(false);
@@ -130,11 +130,15 @@
           if(!r.ok) {
             const failure=connectionFailure(r.status);
             setBlocked(failure.blocked);setMessage(failure.message);
+            if(failure.blocked)onBlocked(failure.message);
             return;
           }
           if((await r.json()).state!=="live")throw Error("Unconfirmed");
           onDone();
-        } catch(_) {setBlocked(true);setMessage(connectionFailure(0).message);}
+        } catch(_) {
+          const message=connectionFailure(0).message;
+          setBlocked(true);setMessage(message);onBlocked(message);
+        }
         finally {setToken("");setIg("");setBusy(false);}
       }
       return h("form",{className:"cp-stack",onSubmit:submit,autoComplete:"off"},
@@ -150,7 +154,8 @@
       const [filter,setFilter]=hooks.useState("all");
       const [caps,setCaps]=hooks.useState(null),[open,setOpen]=hooks.useState(null);
       const [attempt,setAttempt]=hooks.useState(0);
-      function refresh() {setOpen(null);setAttempt(x=>x+1);current.retry();}
+      const [blockedChannels,setBlockedChannels]=hooks.useState({});
+      function refresh() {setOpen(null);setBlockedChannels({});setAttempt(x=>x+1);current.retry();}
       hooks.useEffect(()=>{
         if(!pid)return;
         const controller=new AbortController();
@@ -183,13 +188,19 @@
         current.kind==="error"?h("p",{role:"alert"},"Не удалось получить состояния подключений."):
         visible.length?visible.map(r=>{
           const info=describe(r.state);
+          const blockKey=pid+":"+attempt+":"+r.channel;
+          const blockedMessage=blockedChannels[blockKey];
           return h("article",{className:"cp-panel cp-stack",key:r.channel},
             h("div",{className:"cp-row"},h("strong",null,r.title),h("span",{className:"cp-status--"+info.tone},info.label)),
             h("p",{className:"cp-muted"},info.advice),
             r.expiresSoon&&r.state!=="banned"?h("p",{className:"cp-status--warning"},"Срок действия подключения скоро истечёт."):null,
             r.state==="not_connected"&&allowed.includes(r.channel)?h("div",{className:"cp-stack"},
-              h("button",{className:"cp-button",onClick:()=>setOpen(open===r.channel?null:r.channel)},open===r.channel?"Свернуть":"Подключить самостоятельно"),
-              open===r.channel?h(r.channel==="telegram"?TelegramConnection:InitialConnection,{key:pid+":"+r.channel,pid,channel:r.channel,onDone:refresh}):null):null,
+              blockedMessage?h("p",{role:"alert"},blockedMessage):
+                h("button",{className:"cp-button",onClick:()=>setOpen(open===r.channel?null:r.channel)},open===r.channel?"Свернуть":"Подключить самостоятельно"),
+              blockedMessage?h("button",{className:"cp-button",onClick:refresh},"Обновить состояния"):null,
+              !blockedMessage&&open===r.channel?h(r.channel==="telegram"?TelegramConnection:InitialConnection,{
+                key:pid+":"+r.channel,pid,channel:r.channel,onDone:refresh,
+                onBlocked:message=>setBlockedChannels(old=>({...old,[blockKey]:message}))}):null):null,
             r.preparation.length&&canManage(r.state)?h("details",null,
               h("summary",null,"Этапы подключения"),
               h("p",{className:"cp-muted"},"Это инструкция, а не форма входа. Вводите секреты только в защищённом мастере. Не передавайте их администратору в переписке."),
