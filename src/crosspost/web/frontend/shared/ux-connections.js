@@ -39,6 +39,19 @@
       });
   }
   const needsAttention=r=>["needs_relogin","banned","unknown"].includes(r.state)||(r.state==="live"&&r.expiresSoon);
+  function capabilities(value) {
+    if(!Array.isArray(value?.channels)||value.channels.some(x=>typeof x!=="string"))
+      throw Error("Invalid connection capabilities");
+    return [...new Set(value.channels.filter(x=>["telegram","telegraph","instagram"].includes(x)))];
+  }
+  function connectionFailure(status) {
+    if(status===422)return {blocked:false,message:"Площадка не подтвердила подключение. Проверьте данные."};
+    if(status===429)return {blocked:true,message:"Слишком много попыток. Попробуйте позже."};
+    if(status===409)return {blocked:true,message:"Состояние изменилось. Обновите подключения перед повтором."};
+    if(status===401||status===403)return {blocked:true,message:"Доступ изменился. Обновите подключения или войдите заново."};
+    if(status===503)return {blocked:true,message:"Подключение пока недоступно. Обновите состояния позже."};
+    return {blocked:true,message:"Результат неизвестен. Обновите состояния перед повтором."};
+  }
   function useConnections({useState,useEffect},pid) {
       const [attempt,setAttempt]=useState(0),[result,setResult]=useState(null);
       useEffect(()=>{
@@ -80,8 +93,13 @@
       }
       async function cancel() {
         if(busy)return;setBusy(true);
-        try{if(flow)await send("cancel",{flow});}catch(_){}
-        finally{setFlow("");setValue("");setHash("");setStep("begin");setError("");setBusy(false);}
+        try{
+          if(!flow||(await send("cancel",{flow})).step!=="cancelled")throw Error("Unconfirmed");
+          onDone();
+        }catch(_){
+          setStep("failed");
+          setError("Отмена не подтверждена. Обновите состояния. Если вход ещё активен, дождитесь истечения его срока (до 5 минут).");
+        }finally{setValue("");setHash("");setBusy(false);}
       }
       return h("form",{className:"cp-stack",onSubmit:submit,autoComplete:"off"},
         h("p",{className:"cp-muted"},"Подключайте только свой Telegram. Вход действует 5 минут. Не пересылайте коды и пароль в переписке."),
@@ -94,57 +112,67 @@
           h("input",{key:step,className:"cp-input",type:step==="phone"?"tel":"password",required:true,autoComplete:step==="code"?"one-time-code":"off",value,onInput:e=>setValue(e.target.value)})):null,
         error?h("p",{role:"alert"},error):null,
         step!=="failed"?h("button",{className:"cp-button cp-button--primary",type:"submit",disabled:busy},busy?"Выполняем…":step==="phone"?"Получить код":"Продолжить"):null,
-        flow||step==="failed"?h("button",{className:"cp-button",type:"button",disabled:busy,onClick:cancel},"Отменить / начать заново"):null);
+        flow?h("button",{className:"cp-button",type:"button",disabled:busy,onClick:cancel},"Отменить вход"):null,
+        step==="failed"?h("button",{className:"cp-button",type:"button",disabled:busy,onClick:onDone},"Обновить состояния"):null);
     }
     function InitialConnection({pid,channel,onDone}) {
       const [token,setToken]=hooks.useState(""),[ig,setIg]=hooks.useState("");
       const [busy,setBusy]=hooks.useState(false),[message,setMessage]=hooks.useState("");
+      const [blocked,setBlocked]=hooks.useState(false);
       async function submit(event) {
         event.preventDefault();
-        if(busy||!token.trim())return;
+        if(busy||blocked||!token.trim())return;
         setBusy(true);setMessage("");
         try {
           const r=await window.CrosspostRequest.fetch("/api/profiles/"+pid+"/client-connection/"+channel,{
             method:"POST",headers:{"Content-Type":"application/json"},
             body:JSON.stringify({token:token.trim(),ig_user_id:ig.trim()})});
           if(!r.ok) {
-            setMessage(r.status===409?"Состояние изменилось. Обновите данные.":r.status===429?"Слишком много попыток. Попробуйте позже.":"Подключение не подтверждено. Проверьте данные или обратитесь к администратору.");
+            const failure=connectionFailure(r.status);
+            setBlocked(failure.blocked);setMessage(failure.message);
             return;
           }
           if((await r.json()).state!=="live")throw Error("Unconfirmed");
           onDone();
-        } catch(_) {setMessage("Результат неизвестен. Обновите состояния перед повтором.");}
+        } catch(_) {setBlocked(true);setMessage(connectionFailure(0).message);}
         finally {setToken("");setIg("");setBusy(false);}
       }
       return h("form",{className:"cp-stack",onSubmit:submit,autoComplete:"off"},
         h("p",{className:"cp-muted"},"Вставьте токен из официального кабинета. Он проверяется до сохранения и не отображается повторно."),
         channel==="instagram"?h("label",null,"Instagram user ID",h("input",{className:"cp-input",required:true,maxLength:32,inputMode:"numeric",value:ig,onInput:e=>setIg(e.target.value)})):null,
         h("label",null,"Токен доступа",h("input",{className:"cp-input",type:"password",required:true,maxLength:8192,autoComplete:"off",value:token,onInput:e=>setToken(e.target.value)})),
-        h("button",{className:"cp-button cp-button--primary",type:"submit",disabled:busy||!token.trim()},busy?"Проверяем…":"Проверить и подключить"),
-        message?h("p",{role:"alert"},message):null);
+        h("button",{className:"cp-button cp-button--primary",type:"submit",disabled:busy||blocked||!token.trim()},busy?"Проверяем…":"Проверить и подключить"),
+        message?h("p",{role:"alert"},message):null,
+        blocked?h("button",{className:"cp-button",type:"button",onClick:onDone},"Обновить состояния"):null);
     }
     return function ConnectionPanel({pid}) {
       const current=useConnections(hooks,pid);
       const [filter,setFilter]=hooks.useState("all");
       const [caps,setCaps]=hooks.useState(null),[open,setOpen]=hooks.useState(null);
+      const [attempt,setAttempt]=hooks.useState(0);
+      function refresh() {setOpen(null);setAttempt(x=>x+1);current.retry();}
       hooks.useEffect(()=>{
         if(!pid)return;
         const controller=new AbortController();
-        setCaps(null);setOpen(null);
+        setCaps({pid,attempt,kind:"loading"});setOpen(null);
         fetch("/api/profiles/"+pid+"/client-connection/capabilities",{credentials:"same-origin",cache:"no-store",signal:controller.signal})
-          .then(r=>r.ok?r.json():null).then(value=>{
-            if(!controller.signal.aborted)setCaps({pid,channels:Array.isArray(value?.channels)?value.channels:[]});
-          }).catch(()=>{});
+          .then(r=>{if(!r.ok)throw Error("Read failed");return r.json();}).then(value=>{
+            if(!controller.signal.aborted)setCaps({pid,attempt,kind:"ready",channels:capabilities(value)});
+          }).catch(()=>{if(!controller.signal.aborted)setCaps({pid,attempt,kind:"error"});});
         return ()=>controller.abort();
-      },[pid]);
-      const allowed=caps?.pid===pid?caps.channels:[];
+      },[pid,attempt]);
+      const capability=caps?.pid===pid&&caps.attempt===attempt?caps:{kind:"loading"};
+      const allowed=capability.kind==="ready"?capability.channels:[];
       const list=current.rows||[];
       const visible=filter==="attention"?list.filter(needsAttention):filter==="setup"?list.filter(r=>r.state==="not_connected"):list;
       return h("section",{className:"cp-stack"},
         h("h1",{className:"cp-title"},"Подключения"),
         h("p",{className:"cp-muted"},"Здесь видно состояние площадок вашего профиля. Если доступно самостоятельное подключение, воспользуйтесь формой. Для остальных площадок обратитесь к администратору. Не пересылайте пароли, коды и токены в сообщениях."),
         h("div",{className:"cp-panel cp-stack"},
-          h("button",{className:"cp-button",onClick:current.retry},"Обновить состояния"),
+          h("button",{className:"cp-button",onClick:refresh},"Обновить состояния"),
+          pid&&capability.kind==="loading"?h("p",{role:"status"},"Проверяем доступные способы подключения…"):null,
+          pid&&capability.kind==="error"?h("p",{role:"alert"},"Не удалось проверить доступные способы подключения. Обновите состояния."):null,
+          pid&&capability.kind==="ready"&&!allowed.length?h("p",{className:"cp-muted"},"Самостоятельное подключение сейчас недоступно. Обратитесь к администратору."):null,
           h("label",null,"Показать площадки",
             h("select",{className:"cp-input",value:filter,onChange:e=>setFilter(e.target.value)},
               h("option",{value:"all"},"Все"),h("option",{value:"attention"},"Требуют внимания"),
@@ -161,7 +189,7 @@
             r.expiresSoon&&r.state!=="banned"?h("p",{className:"cp-status--warning"},"Срок действия подключения скоро истечёт."):null,
             r.state==="not_connected"&&allowed.includes(r.channel)?h("div",{className:"cp-stack"},
               h("button",{className:"cp-button",onClick:()=>setOpen(open===r.channel?null:r.channel)},open===r.channel?"Свернуть":"Подключить самостоятельно"),
-              open===r.channel?h(r.channel==="telegram"?TelegramConnection:InitialConnection,{key:pid+":"+r.channel,pid,channel:r.channel,onDone:()=>{setOpen(null);current.retry();}}):null):null,
+              open===r.channel?h(r.channel==="telegram"?TelegramConnection:InitialConnection,{key:pid+":"+r.channel,pid,channel:r.channel,onDone:refresh}):null):null,
             r.preparation.length&&canManage(r.state)?h("details",null,
               h("summary",null,"Этапы подключения"),
               h("p",{className:"cp-muted"},"Это инструкция, а не форма входа. Вводите секреты только в защищённом мастере. Не передавайте их администратору в переписке."),
@@ -173,5 +201,5 @@
         }):h("p",null,filter==="all"?"Нет доступных площадок.":"Нет площадок в выбранной категории."));
     };
   }
-  window.CrosspostConnections=Object.freeze({describe,canManage,rows,preparation,needsAttention,useConnections,create});
+  window.CrosspostConnections=Object.freeze({describe,canManage,rows,preparation,needsAttention,capabilities,connectionFailure,useConnections,create});
 })();

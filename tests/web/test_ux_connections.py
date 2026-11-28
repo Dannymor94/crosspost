@@ -38,3 +38,32 @@ def test_connection_status_projection_distinguishes_ban_and_unknown():
             }
         finally:
             browser.close()
+
+
+def test_connection_capabilities_and_unknown_failure_are_fail_closed():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.add_script_tag(path=FRONTEND / "shared/ux-connections.js")
+            result = page.evaluate(
+                """() => {
+                  const api=window.CrosspostConnections;
+                  let malformed=false;
+                  try { api.capabilities({channels:[null]}); } catch (_) { malformed=true; }
+                  return {
+                    allowed:api.capabilities({channels:["telegram","vk_wall","telegram","instagram"]}),
+                    disabled:api.capabilities({channels:[]}),
+                    malformed,
+                    blocked:[0,401,403,409,422,429,503,502].map(s=>api.connectionFailure(s).blocked)
+                  };
+                }"""
+            )
+            assert result == {
+                "allowed": ["telegram", "instagram"],
+                "disabled": [],
+                "malformed": True,
+                "blocked": [True, True, True, True, False, True, True, True],
+            }
+        finally:
+            browser.close()
