@@ -3432,7 +3432,15 @@ function PublishView({ profile, user, scheduleIntent, onIntentDismiss, reuseText
   const hasContent = contentType === "article"
     ? articleTitle.trim().length > 0 && articleText.trim().length > 0
     : text.trim().length > 0 || mediaFile != null || mediaUrl.trim().length > 0;
-  const canSend = selected.size > 0 && hasContent && !busy && !pendingOperation && targetState === 'ready' && draft.canSend && !mediaMissing && (externalSources || !mediaUrl.trim());
+  const actionHint = busy ? "Выполняется операция…" :
+    pendingOperation ? "Проверьте результат предыдущей операции." :
+    !hasContent ? (contentType==="article"?"Добавьте заголовок и текст статьи.":"Добавьте текст или файл.") :
+    mediaMissing ? "Восстановите или удалите вложение." :
+    !externalSources&&mediaUrl.trim() ? "Загрузка по ссылке недоступна." :
+    targetState!=="ready" ? "Дождитесь проверки доступных площадок." :
+    selected.size===0 ? "Выберите хотя бы одну площадку." :
+    !draft.canSend ? draft.label : "";
+  const canSend = !actionHint;
 
   function validateArticle() {
     if (contentType !== "article") return true;
@@ -3677,18 +3685,13 @@ function PublishView({ profile, user, scheduleIntent, onIntentDismiss, reuseText
     !editorPolicy.live && h("p",{className:"form-hint",role:"status"},
       editorPolicy.kind==="error"?"Не удалось проверить разрешение отправки. Планирование доступно.":editorPolicy.kind==="loading"?"Проверяем разрешение отправки…":"Реальная отправка отключена. Можно сохранить и запланировать пост.",
       editorPolicy.kind==="error"&&h("button",{className:"btn btn-ghost btn-sm",onClick:editorPolicy.reload},"Обновить разрешения")),
+    actionHint && h("p",{id:"admin-action-hint",className:"cp-muted",role:"status"},actionHint),
     // Действия
     h("div", { className: "publish-actions" },
-      h("button", { className: "btn btn-primary", onClick: publishNow, disabled: !canSend || !editorPolicy.live },
+      h("button", { className: "btn btn-primary", onClick: publishNow, "aria-describedby":actionHint?"admin-action-hint":undefined, disabled: !canSend || !editorPolicy.live },
         busy && h(Spinner), busy ? "Публикую…" : "Опубликовать сейчас"),
       h("button", { className: "btn btn-ghost", onClick: () => {setModalIntent(null);setShowSchedule(true);}, disabled: !canSend },
         "Запланировать"),
-      selected.size === 0 && targets && eligibleCount > 0
-        ? h("span", { className: "hint-inline" }, "выберите канал")
-        : !hasContent
-          ? h("span", { className: "hint-inline" },
-              contentType === "article" ? "добавьте заголовок и текст" : "добавьте текст или фото")
-          : null,
     ),
     alert && h(Alert, { type: alert.type }, alert.text),
 

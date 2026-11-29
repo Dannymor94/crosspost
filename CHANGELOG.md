@@ -430,3 +430,7 @@
 ## Unreleased — authenticated workspace responsiveness
 
 - Handle long names and narrow controls in both workspaces, accessible client file picker and labelled editor fields; add actual-page synthetic viewport checks.
+
+## Unreleased — editor guidance
+
+- Put text first in the client composer and explain blocked action prerequisites in both role editors. Require a selected date before client scheduling.
