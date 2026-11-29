@@ -372,3 +372,7 @@ Admin log console explicitly distinguishes loading, errors and empty results; sc
 ## T-511 live publication capability UX (draft)
 
 Both editors read the same no-store server capability; immediate send and manual retry/send-now are unavailable when release gate is closed or config unavailable. Direct scheduling/drafts remain available; client schedule receipts no longer promise delivery. No release flag or server mutation changed. CI/actual-page acceptance pending.
+
+## T-518 functional checkpoint (draft)
+
+Client editor rejects empty content before admission. Admin outcome labels now distinguish queued/new/attempting, unknown, submitted and actual failure; moderation state is labelled in Russian. See `docs/PILOT_FUNCTIONAL_CHECKPOINT.md` for current implementation vs remaining acceptance. CI and independent QA pending.

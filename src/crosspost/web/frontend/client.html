@@ -611,8 +611,10 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
       });
   }
 
+  const hasContent = !!text.trim() || !!mediaFile;
   async function submit() {
     if (policy.enabled === null) return;
+    if (!hasContent) { setErr('Добавьте текст или файл.'); return; }
     if ((policy.enabled || !editorPolicy.live) && when !== 'later') { setWhen('later'); return; }
     if (submitting.current || busy || ops.pending(opScope) || targetState !== 'ready' || !draft.canSend || mediaMissing) { setPending(ops.pending(opScope)); return; }
     setErr('');
@@ -787,6 +789,7 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
       </div>
 
       ${err && html`<div class="error-msg">${err}</div>`}
+      ${!hasContent && html`<p class="cp-muted">Добавьте текст или файл.</p>`}
 
       ${pending && html`<div class="field" role="status">
         <p>Есть незавершённая операция. Повторная отправка заблокирована.</p>
@@ -798,7 +801,7 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
       ${policy.enabled === true && html`<p class="video-warn">Пост будет отправлен на проверку администратору. Укажите желаемое время.</p>`}
       ${policy.enabled === null && html`<p class="video-warn">${policy.failed ? "Не удалось получить правила публикации." : "Проверяем правила публикации…"} ${policy.failed && html`<button class="btn btn-ghost" onClick=${policy.reload}>Повторить проверку</button>`}</p>`}
       <details ref=${previewRef} class="cp-panel cp-editor-preview"></details>
-      <button class="btn btn-primary" onClick=${submit} disabled=${busy || pending || policy.enabled === null || (when === 'now' && !editorPolicy.live) || (when === 'later' && !zone) || !draft.canSend || mediaMissing || targetState !== 'ready' || !buildChannelsList().length}>
+      <button class="btn btn-primary" onClick=${submit} disabled=${!hasContent || busy || pending || policy.enabled === null || (when === 'now' && !editorPolicy.live) || (when === 'later' && !zone) || !draft.canSend || mediaMissing || targetState !== 'ready' || !buildChannelsList().length}>
         ${busy ? html`<span class="spinner"></span>` : null}
         ${busy ? 'Отправляем…' : policy.enabled ? 'На проверку' : when === 'later' ? 'Запланировать' : 'Отправить'}
       </button>

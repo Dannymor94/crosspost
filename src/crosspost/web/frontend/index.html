@@ -2723,10 +2723,14 @@ function ErrorConsole({ profiles, onGoToProfile }) {
 const OUTCOME_META = {
   done:          { cls: "success", label: "Опубликовано" },
   submitted:     { cls: "warning", label: "Отправлено, подтверждение недоступно" },
-  attempting:    { cls: "info",    label: "Публикую…" },
-  failed:        { cls: "error",   label: "Ошибка" },
-  needs_relogin: { cls: "warning", label: "Нужен ре-логин" },
+  attempting:    { cls: "info",    label: "Выполняется" },
+  queued:        { cls: "info",    label: "В очереди" },
+  new:           { cls: "info",    label: "Ожидает" },
+  failed:        { cls: "error",   label: "Не опубликовано" },
+  needs_relogin: { cls: "warning", label: "Нужен повторный вход" },
+  unknown:       { cls: "warning", label: "Результат неизвестен" },
 };
+const outcomeMeta = status => Object.hasOwn(OUTCOME_META,status) ? OUTCOME_META[status] : OUTCOME_META.unknown;
 
 // ADVISORY UX ONLY: lets the form grey out targets and show a video badge before upload.
 // The SERVER decides eligibility (content/media_kind.py detect_media_kind + the publish gate).
@@ -3032,7 +3036,7 @@ function PlatformTargets({ targets, selected, onToggle, setSelected }) {
 }
 
 function OutcomeCard({ o, onRetry, retrying }) {
-  const meta = OUTCOME_META[o.status] || { cls: "info", label: o.status };
+  const meta = outcomeMeta(o.status);
   const canRetry = o.status === "failed" || o.status === "needs_relogin";
   // Telegraph: external_id — это URL статьи (квитанция). Показываем ссылкой, а не id.
   const articleUrl = o.channel === "telegraph" && o.external_id && /^https?:\/\//.test(o.external_id)
@@ -3714,11 +3718,11 @@ const REPORT_META = {
   partial: { cls: "warning", label: "Частично" },
   failed: { cls: "error", label: "Не отправлено" },
   in_progress: { cls: "info", label: "Выполняется" },
-  unknown: { cls: "info", label: "Без итогов" },
+  unknown: { cls: "warning", label: "Результат неизвестен" },
 };
 const REPORT_PAGE = 20;  // размер страницы (совпадает с limit на сервере)
 const isReportProblem = (r) =>
-  r.overall === "partial" || r.overall === "failed" || r.overall === "submitted";
+  ["partial","failed","submitted","unknown"].includes(r.overall) || !Object.hasOwn(REPORT_META,r.overall);
 const VERIFY_REASON_LABELS = { no_match: "Подтверждение публикации не найдено" };
 
 // Слить страницы журнала: дедуп по id, сортировка по курсору (published_at) — свежие
@@ -3796,7 +3800,7 @@ function ReportRow({ base, r, onRefresh }) {
     }
   }, [open, problem, shots, base, r.id]);
 
-  const meta = REPORT_META[r.overall] || REPORT_META.unknown;
+  const meta = Object.hasOwn(REPORT_META,r.overall) ? REPORT_META[r.overall] : REPORT_META.unknown;
   const when = new Date(r.cursor).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
   const preview = (r.text || "").trim() || "(без текста)";
   // Редактировать можно только failed; submitted терминален и не подлежит автоповтору.
@@ -3808,7 +3812,7 @@ function ReportRow({ base, r, onRefresh }) {
       h("span", { className: "report-preview" }, preview),
       h("span", { className: "report-chips" },
         r.outcomes.map((o) => {
-          const cm = OUTCOME_META[o.status] || { cls: "info" };
+          const cm = outcomeMeta(o.status);
           const tip = o.target_name ? `${o.channel} · ${o.target_name}` : o.channel;
           return h("span", { key: selKey(o.channel, o.target), className: `report-chip ${cm.cls}`, title: tip });
         }),
@@ -3817,7 +3821,7 @@ function ReportRow({ base, r, onRefresh }) {
     ),
     open && h("div", { className: "report-detail" },
       r.outcomes.map((o) => {
-        const cm = OUTCOME_META[o.status] || { cls: "info", label: o.status };
+        const cm = outcomeMeta(o.status);
         const shot = shots && shots[o.channel];
         const head = o.target_name ? `${o.channel} · ${o.target_name}` : o.channel;
         return h("div", { className: "report-chan-row", key: selKey(o.channel, o.target) },
@@ -3853,7 +3857,8 @@ function _schedStatusNote(status) {
   if (status === "publishing") return "Публикуется — редактирование недоступно";
   if (status === "done") return "Отправка завершена — см. статусы каналов";
   if (status === "cancelled") return "Отменено";
-  return status;
+  if (status === "pending_approval") return "На проверке у администратора";
+  return "Состояние неизвестно";
 }
 
 // Форма редактирования поста: текст, каналы, время. Используется inline в SchedItem
@@ -4077,11 +4082,12 @@ function SchedItem({ base, s, onChanged, live }) {
       sendResult && h("div", { className: "sched-result" },
         (sendResult.results || []).map((r, i) => h("div", {
           key: i,
-          className: `sched-result-row ${r.status === "done" ? "ok" : r.status === "submitted" ? "pending" : "fail"}`,
+          className: `sched-result-row ${r.status === "done" ? "ok" : r.status === "failed" ? "fail" : "pending"}`,
         },
           h("span", { className: "mono" }, r.target_name ? `${r.channel} · ${r.target_name}` : r.channel),
           " → ",
-          r.status === "done" ? "✓ опубликовано" : r.status === "submitted" ? "Отправлено, подтверждение недоступно" : `✗ ${r.error || r.status}`,
+          outcomeMeta(r.status).label,
+          r.error && h("span",{className:"outcome-err"}," · "+r.error),
         )),
       ),
     ),
