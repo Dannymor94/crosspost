@@ -461,8 +461,12 @@ async def import_commit(
 
     await require_unmoderated_action(user, session, profile_id)
     await _validate_channels(
-        profile_repo, profile_id, channel_list, content_type,
-        session=session, seed_legacy=not protected,
+        profile_repo,
+        profile_id,
+        channel_list,
+        content_type,
+        session=session,
+        seed_legacy=not protected,
     )
 
     data, filename = await _load_table_bytes(table, sheet_url)
@@ -520,7 +524,9 @@ async def import_commit(
             real_media,
             kind="bulk_import",
         )
-        material = f"bulk-import-v1:{profile_id}:{identity.profile_created_at.isoformat()}:{fingerprint}"
+        material = (
+            f"bulk-import-v1:{profile_id}:{identity.profile_created_at.isoformat()}:{fingerprint}"
+        )
         operation_key = hashlib.sha256(material.encode()).hexdigest()[:32]
         if await operation_repo.exists(operation_key):
             raise operation_conflict()
@@ -604,8 +610,12 @@ async def import_commit(
     await acquire_admission_fence(session, identity)
     await require_unmoderated_action(user, session, profile_id)
     await _validate_channels(
-        profile_repo, profile_id, channel_list, content_type,
-        session=session, seed_legacy=False,
+        profile_repo,
+        profile_id,
+        channel_list,
+        content_type,
+        session=session,
+        seed_legacy=False,
     )
     if await _import_zone(settings, schedule_zone) != zone:
         raise HTTPException(409, "Часовой пояс изменился")

@@ -924,9 +924,9 @@ async def test_production_bulk_import_atomic_and_replay_safe(client, factory, mo
             "pilot-client", "client-password", role=Role.CLIENT, profile_id=pid
         )
         user_id = user.id
-        target = await ChannelTargetRepository(
-            s, vault=get_vault(), profile_id=pid
-        ).add_target("telegram", "test", "@synthetic")
+        target = await ChannelTargetRepository(s, vault=get_vault(), profile_id=pid).add_target(
+            "telegram", "test", "@synthetic"
+        )
         target_id = str(target.id)
         await ProfileSettingsRepository(s, profile_id=pid).set_schedule_timezone("UTC")
     client.cookies.set("session", sign_session(user_id))
