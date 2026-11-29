@@ -348,3 +348,7 @@ Client refresh now reloads both saved channel states and self-service capabiliti
 ## T-407/T-406 account completion UX (draft)
 
 Registration/recovery success requires an explicit ok receipt. Lost/malformed response or invalid/used capability removes the submit form and directs the client to try the new password, not replay the capability. Known correctable errors remain retryable. Duplicate fragment keys rejected, client help corrected. No new auth rights or enabled flags. Synthetic browser tests added; CI/independent QA pending.
+
+## T-511 source capability UX (draft)
+
+Admin composer, scheduled editor and import screen read a non-secret no-store external-source capability derived from the same server gate. Default on loading/failure is direct uploads only. Hide unavailable link/folder controls, keep file/table upload and ordinary edits. Development retains prior source controls. Article hint reflects the restriction; backend remains authoritative. CI and actual-form acceptance pending.

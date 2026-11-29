@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from fastapi.testclient import TestClient
 
 from crosspost.web.app import create_app
 
@@ -36,6 +37,7 @@ _EXPECTED: list[tuple[str, str]] = [
     ("GET", "/health"),
     ("GET", "/health/live"),
     ("GET", "/pwa/config"),
+    ("GET", "/editor/config"),
     ("GET", "/pwa/manifest.webmanifest"),
     ("GET", "/pwa/sw.js"),
     # auth
@@ -130,3 +132,13 @@ def test_route_registered(method, path, _route_keys):
     assert (method, path) in _route_keys, (
         f"{method} {path} is used by index.html but not registered in create_app()"
     )
+
+
+@pytest.mark.parametrize(("mode", "allowed"), [("production", False), ("development", True)])
+def test_editor_config_matches_external_source_gate(monkeypatch, mode, allowed):
+    monkeypatch.setenv("CROSSPOST_AUTH_MODE", mode)
+    client = TestClient(create_app())
+    response = client.get("/editor/config")
+    assert response.status_code == 200
+    assert response.json() == {"external_sources": allowed}
+    assert response.headers["cache-control"] == "no-store"
