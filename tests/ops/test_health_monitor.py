@@ -569,3 +569,39 @@ async def test_closed_pilot_readiness_preserves_production_health(
         app.state.health_factory = db_factory
         app.state.connection_health_enabled = True
         assert (await client.get("/health/pilot")).status_code == 503
+
+
+@pytest.mark.parametrize(
+    "payload,mode,expected",
+    [
+        ({"status": "ok", "mode": "closed_pilot"}, "closed_pilot", "up"),
+        ({"status": "ok", "mode": "closed_pilot"}, "publication", "down"),
+        ({"status": "ok", "error_spike": False}, "closed_pilot", "down"),
+        ({"status": "ok", "error_spike": False}, "publication", "up"),
+    ],
+)
+def test_monitor_mode_never_confuses_pilot_with_live(monkeypatch, payload, mode, expected):
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self, _size):
+            return json.dumps(payload).encode()
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *_a, **_kw: Response())
+    assert probe_health("https://example.test/health", mode=mode) == expected
+
+
+def test_monitor_mode_requires_matching_endpoint(tmp_path):
+    state = tmp_path / "state"
+    with pytest.raises(ValueError):
+        MonitorConfig("https://example.test/health/pilot", state)
+    with pytest.raises(ValueError):
+        MonitorConfig("https://example.test/health", state, mode="closed_pilot")
+    config = MonitorConfig("https://example.test/health/pilot", state, mode="closed_pilot")
+    assert config.mode == "closed_pilot"

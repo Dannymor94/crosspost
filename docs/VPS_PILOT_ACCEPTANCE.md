@@ -57,8 +57,8 @@ volumes. `GET /health/pilot` must return 200 with
 publication readiness requires a running scheduler. The pilot probe checks
 explicitly disabled release flags, startup background-task state and the
 database; it is not proof of network isolation, credentials, or platform
-readiness. Do not configure the existing live-publication Telegram monitor
-against this distinct response contract. Use actual trusted certificate for client testing, not insecure curl
+readiness. Do not configure the live-publication monitor against this distinct
+response contract. Use explicit closed-pilot mode below. Use actual trusted certificate for client testing, not insecure curl
 flags. Bootstrap owner account and MFA through the private terminal only
 (`docker compose -p crosspost-pilot exec app /app/.venv/bin/python -m crosspost user-add --login <owner-login> --role admin`,
 then `user-mfa-enroll --login <owner-login>`); owner enters password and TOTP,
@@ -163,3 +163,18 @@ this check does not prove that earlier scheduled executions succeeded.
 The job shares the scheduled writer's lock and does not silently choose an
 older snapshot if the newest is corrupted. Run on a private operator timer,
 not on a public endpoint; no timer has been enabled yet.
+
+### External pilot availability monitor (T-304)
+
+On an authorized independent host with permitted access to the restricted
+pilot ingress, set `CROSSPOST_MONITOR_MODE=closed_pilot`,
+`CROSSPOST_HEALTH_URL=https://<pilot-domain>/health/pilot` and private
+monitor credentials/state path as in OPERATIONS.md. The one-shot
+`scripts/health_watch.py` adds a .pilot suffix to the state filename;
+configure a separate base path per service. Schedule every minute only
+after explicit installation. A successful pilot response cannot be interpreted
+as publication readiness. Production monitoring defaults to publication mode
+and /health. Neither monitor checks backup freshness or disk capacity; those
+remain private host-side checks. Before live use, test real alert delivery,
+outage and recovery from the independent host. Do not relax ingress to allow
+monitoring. No monitor or Telegram bot activated by this change.

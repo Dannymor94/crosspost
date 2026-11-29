@@ -27,12 +27,15 @@ class MonitorConfig:
     health_url: str
     state_path: Path
     timeout_seconds: float = 5
+    mode: str = "publication"
 
     def __post_init__(self) -> None:
         url = urllib.parse.urlsplit(self.health_url)
         local_http = url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}
         if (
-            (url.scheme != "https" and not local_http)
+            self.mode not in {"publication", "closed_pilot"}
+            or url.path != ("/health/pilot" if self.mode == "closed_pilot" else "/health")
+            or (url.scheme != "https" and not local_http)
             or not url.hostname
             or url.username is not None
             or url.password is not None
@@ -44,7 +47,7 @@ class MonitorConfig:
             raise ValueError("Monitor needs an HTTPS URL (or local loopback), without credentials")
 
 
-def probe_health(url: str, *, timeout_seconds: float = 5) -> str:
+def probe_health(url: str, *, timeout_seconds: float = 5, mode: str = "publication") -> str:
     """Require the readiness JSON contract, not just an HTTP 200."""
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
     try:
@@ -53,6 +56,10 @@ def probe_health(url: str, *, timeout_seconds: float = 5) -> str:
                 return "down"
             payload = json.loads(response.read(4096))
     except (ValueError, OSError, TimeoutError, urllib.error.URLError, http.client.HTTPException):
+        return "down"
+    if mode == "closed_pilot":
+        return "up" if payload == {"status": "ok", "mode": "closed_pilot"} else "down"
+    if mode != "publication":
         return "down"
     if (
         not isinstance(payload, dict)
@@ -63,7 +70,7 @@ def probe_health(url: str, *, timeout_seconds: float = 5) -> str:
     return "degraded" if payload.get("error_spike") is True else "up"
 
 
-def send_telegram_alert(*, token: str, chat_id: str, state: str) -> None:
+def send_telegram_alert(*, token: str, chat_id: str, state: str, mode: str = "publication") -> None:
     """Send a bounded-retry, non-secret Telegram alert; never log transport errors."""
     if not token or not chat_id or state not in _STATES:
         raise ValueError("Monitor Telegram credentials or state invalid")
@@ -72,6 +79,14 @@ def send_telegram_alert(*, token: str, chat_id: str, state: str) -> None:
         "degraded": "Crosspost: превышен порог ошибок публикаций.",
         "up": "Crosspost: работоспособность восстановлена, ошибок выше порога нет.",
     }[state]
+    if mode == "closed_pilot":
+        text = {
+            "down": "Crosspost (закрытый пилот): проверка готовности не прошла.",
+            "degraded": "Crosspost (закрытый пилот): требуется проверка.",
+            "up": "Crosspost (закрытый пилот): готовность восстановлена. Отправка отключена.",
+        }[state]
+    elif mode != "publication":
+        raise ValueError("Monitor mode invalid")
     body = urllib.parse.urlencode({"chat_id": chat_id, "text": text}).encode()
     endpoint = f"https://api.telegram.org/bot{token}/sendMessage"
     for attempt in range(3):
@@ -131,9 +146,10 @@ def run_monitor_once(
     notify: Callable[[str], None],
 ) -> str:
     """Deliver only transitions; failed notifications leave old state for retry."""
-    current = (probe or (lambda url: probe_health(url, timeout_seconds=config.timeout_seconds)))(
-        config.health_url
-    )
+    current = (
+        probe
+        or (lambda url: probe_health(url, timeout_seconds=config.timeout_seconds, mode=config.mode))
+    )(config.health_url)
     if current not in _STATES:
         current = "down"
     previous = _read_state(config.state_path)

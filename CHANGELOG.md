@@ -454,3 +454,7 @@
 ## Unreleased — backup freshness
 
 - Check the newest scheduled SQLite backup's integrity and authenticated age without creating or deleting backups.
+
+## Unreleased — closed-pilot monitoring
+
+- Support a distinct closed-pilot external health monitor mode and separate transition state, without reporting the ability to publish.

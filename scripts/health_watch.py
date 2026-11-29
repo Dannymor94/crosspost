@@ -21,8 +21,12 @@ def main() -> int:
     if not state_path or not token or not chat_id:
         print("Crosspost monitor configuration incomplete", file=sys.stderr)
         return 2
+    mode = os.environ.get("CROSSPOST_MONITOR_MODE", "publication")
     try:
-        config = MonitorConfig(url, Path(state_path))
+        path = Path(state_path)
+        if mode == "closed_pilot":
+            path = path.with_name(path.name + ".pilot")
+        config = MonitorConfig(url, path, mode=mode)
     except ValueError:
         print("Crosspost monitor configuration invalid", file=sys.stderr)
         return 2
@@ -36,7 +40,9 @@ def main() -> int:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             state = run_monitor_once(
                 config,
-                notify=lambda s: send_telegram_alert(token=token, chat_id=chat_id, state=s),
+                notify=lambda s: send_telegram_alert(
+                    token=token, chat_id=chat_id, state=s, mode=config.mode
+                ),
             )
     except (OSError, RuntimeError):
         # Do not include exception strings: urllib errors may contain the bot token.
