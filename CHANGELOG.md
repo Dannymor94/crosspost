@@ -386,3 +386,7 @@
 ## Unreleased — T-515 connection recovery UX
 
 - Refresh self-service capabilities together with channel state; distinguish disabled and unavailable, block blind resubmission after unknown connection result and require confirmed Telegram cancellation.
+
+## Unreleased — account completion UX
+
+- Distinguish confirmed password creation from unknown results; guide clients to login rather than repeating an uncertain registration/recovery request.

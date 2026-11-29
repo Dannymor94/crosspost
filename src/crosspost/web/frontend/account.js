@@ -33,8 +33,10 @@
     if (!r.ok) {
       const messages = {400:"Ссылка недействительна или устарела.",401:"Требуется вход.",
         403:"Доступ запрещён. Проверьте пароль и новый код владельца.",409:"Логин или название недоступны.",
-        422:"Проверьте поля.",503:"Регистрация пока недоступна."};
-      throw Error(messages[r.status] || "Запрос не выполнен. Проверьте состояние перед повтором.");
+        422:"Проверьте поля.",429:"Слишком много попыток. Попробуйте позже.",503:"Операция пока недоступна."};
+      const error = Error(messages[r.status] || "Запрос не выполнен. Проверьте состояние перед повтором.");
+      error.httpStatus = r.status;
+      throw error;
     }
     return r.json();
   }
@@ -51,20 +53,35 @@
     const confirm = field(form,"Повторите пароль",{type:"password",required:"",
       minlength:"12",maxlength:"256",autocomplete:"new-password"});
     const submit = element("button","Сохранить",{type:"submit"}); form.append(submit);
+    let terminal = false;
+    function finish(confirmed) {
+      terminal = true;
+      token = "";
+      content.replaceChildren();
+      heading.textContent = confirmed ? "Готово" : "Проверьте доступ";
+      description.textContent = confirmed ? "Теперь войдите с новым паролем." :
+        "Ответ не подтверждён. Возможно, пароль уже сохранён. Попробуйте войти с новым паролем. Если вход не получится, обратитесь к владельцу за новой ссылкой.";
+      status.textContent = confirmed ? "Пароль сохранён." : "Не отправляйте прежнюю ссылку повторно.";
+      content.append(element("a", "Перейти ко входу", {href:"/client"}));
+    }
     form.addEventListener("submit", async e => {
-      e.preventDefault(); if (submit.disabled) return;
+      e.preventDefault(); if (submit.disabled || terminal) return;
       if (pass.value !== confirm.value) { status.textContent = "Пароли не совпадают."; return; }
       submit.disabled = true; status.textContent = "";
       try {
         const body = {token,new_password:pass.value};
         if (login) body.login = login.value.trim();
-        await request(kind === "invite" ? "/api/auth/register" : "/api/auth/recover", body);
-        token = ""; content.replaceChildren();
-        heading.textContent = "Готово";
-        description.textContent = "Теперь войдите с новым паролем.";
-        status.textContent = "Пароль сохранён.";
-      } catch(err) { showError(err); }
-      finally { pass.value = ""; confirm.value = ""; submit.disabled = false; }
+        const result = await request(kind === "invite" ? "/api/auth/register" : "/api/auth/recover", body);
+        finish(result?.ok === true);
+      } catch(err) {
+        if ([409,422,429].includes(err.httpStatus)) showError(err);
+        else if (err.httpStatus === 400) {
+          finish(false);
+          status.textContent = "Ссылка недействительна или уже использована.";
+        } else if ([401,403,503].includes(err.httpStatus)) showError(err);
+        else finish(false);
+      }
+      finally { pass.value = ""; confirm.value = ""; submit.disabled = terminal; }
     });
     content.append(form);
   }
@@ -211,7 +228,8 @@
       render(slots);
     } catch(err) { showError(err); }
   }
-  if(mode && token && !(params.has("invite")&&params.has("recover")))client(mode,token);
+  if(mode && token && [...params.keys()].length === 1 &&
+    (mode === "invite" ? /^[A-Za-z0-9_-]{43}$/.test(token) : token.length <= 512))client(mode,token);
   else if(fragment==="owner")owner();
   else{
     description.textContent="Откройте одноразовую ссылку, которую вы получили от владельца. Если её нет, обратитесь к нему.";

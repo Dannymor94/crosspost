@@ -344,3 +344,7 @@ Calendar move, scheduled edit/cancel, approve/reject and profile timezone/modera
 ## T-515 client connection recovery UX (draft)
 
 Client refresh now reloads both saved channel states and self-service capabilities, distinguishes unavailable capabilities from request errors, and keeps unsupported/unknown modes fail-closed. API initial connection with unknown/conflicting result disables resubmission until explicit refresh; Telegram cancellation only reports success after confirmed response. No new provider rights, browser self-service or enabled flags. Synthetic projection regression added; CI/independent QA pending.
+
+## T-407/T-406 account completion UX (draft)
+
+Registration/recovery success requires an explicit ok receipt. Lost/malformed response or invalid/used capability removes the submit form and directs the client to try the new password, not replay the capability. Known correctable errors remain retryable. Duplicate fragment keys rejected, client help corrected. No new auth rights or enabled flags. Synthetic browser tests added; CI/independent QA pending.
