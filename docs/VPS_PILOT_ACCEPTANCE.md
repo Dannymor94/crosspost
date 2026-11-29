@@ -132,3 +132,25 @@ If volumes share a filesystem, their reported free space must not be added.
 Separately check the host Docker storage filesystem and actual backup size,
 WAL, upload concurrency and update headroom. Never delete media or backups
 automatically to recover space. No host cron or external alert installed yet.
+
+### Scheduled online SQLite backup (T-207)
+
+The authorized operator can explicitly enable a once-daily host timer after
+Gate A/B/C acceptance. From the exact approved checkout, the command is:
+
+`docker compose -p crosspost-pilot exec -T app python scripts/scheduled_backup.py`
+
+The job reads the existing DB and writes private authenticated snapshot pairs
+to /app/backups/scheduled. Exit 0 = independently verified pair, 1 = insufficient
+headroom, 2 = overlap or failure. Monitor missing successful runs separately;
+a failed/busy run is not success. Do not retry rapidly or run different backup
+jobs concurrently. The reserve defaults to 2 GiB plus twice the observed
+DB/WAL size; this is a conservative floor, not a guaranteed reservation.
+No rotation is enabled: monitor capacity and arrange explicit verified
+retention/offsite custody before increasing frequency. Schedule and retention
+are operator decisions; no cron/systemd timer is installed by this change.
+
+This is a DB-only, local, unencrypted copy (authenticated, not encrypted).
+The required quiesced full bundle still includes media, browser profiles and
+settings; separate encrypted offsite custody and key escrow remain Gate D.
+Never put the archives in a public directory or attach them to a report.
