@@ -117,3 +117,18 @@ database in place, run simultaneous workers on the same runtime, remove volumes,
 or enable sending as part of rollback. No live publication rollback is
 authorized by this procedure. Record elapsed backup/restore and verification
 times; production RPO/RTO and encrypted offsite custody remain Gate D.
+
+### Disk headroom check (T-213)
+
+From the authorized isolated project, run
+`docker compose -p crosspost-pilot exec -T app python scripts/storage_headroom.py`.
+Exit 0 = both volumes meet configured minima; 1 = low bytes or inodes; 2 =
+invalid configuration or unreadable/missing directory. Output contains only
+aggregate capacity, no file names. Proposed initial thresholds: 2 GiB per
+volume and 10,000 available inodes; adjust explicitly using
+`--min-runtime-bytes`, `--min-backup-bytes`, `--min-inodes`. This is a
+point-in-time warning, not a reservation or guarantee of backup/build capacity.
+If volumes share a filesystem, their reported free space must not be added.
+Separately check the host Docker storage filesystem and actual backup size,
+WAL, upload concurrency and update headroom. Never delete media or backups
+automatically to recover space. No host cron or external alert installed yet.

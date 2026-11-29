@@ -400,3 +400,7 @@ Separate /health/pilot checks production auth configuration, six explicitly disa
 ## T-301 release image isolation (draft)
 
 Compose accepts a release-specific image tag; CI builds, starts and restores the exact CI SHA tag and checks image ID. Closed-pilot runbook records the prior image, quiesced verified backup, unique candidate tag and staged schema-aware rollback. No automated destructive rollback, actual VPS update, external custody or deployment. CI and independent QA pending.
+
+## T-213 storage headroom (draft)
+
+Operator-only read-only filesystem probe for runtime and backup mounts checks available bytes and inodes, returns JSON and distinct exit codes. Defaults 2 GiB and 10,000 inodes are proposed pilot minima, not a capacity estimate. No deletion or public endpoint. Docker smoke uses tiny deterministic thresholds. CI/independent QA pending.

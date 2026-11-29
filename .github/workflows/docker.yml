@@ -131,6 +131,9 @@ jobs:
               path.write_text(content, encoding="utf-8")
           PY
 
+      - name: Verify read-only storage headroom probe
+        run: docker compose exec -T app python scripts/storage_headroom.py --min-runtime-bytes 1 --min-backup-bytes 1 --min-inodes 1
+
       - name: Preserve both volumes across recreation
         run: |
           docker compose down

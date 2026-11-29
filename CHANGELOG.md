@@ -442,3 +442,7 @@
 ## Unreleased — isolated release images
 
 - Configure separate SHA-tagged pilot images and verify container identity; document controlled update and non-destructive rollback boundaries.
+
+## Unreleased — storage headroom
+
+- Add a read-only runtime/backup filesystem headroom probe for operator monitoring and preflight; report insufficient free bytes or inodes without deleting data.
