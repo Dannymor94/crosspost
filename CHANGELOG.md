@@ -390,3 +390,7 @@
 ## Unreleased — account completion UX
 
 - Distinguish confirmed password creation from unknown results; guide clients to login rather than repeating an uncertain registration/recovery request.
+
+## Unreleased — source capability UX
+
+- Match admin editor and import controls to the actual external-source gate, retaining direct uploads and ordinary scheduled edits.

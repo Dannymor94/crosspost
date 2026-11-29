@@ -46,6 +46,7 @@ from crosspost.web.routes import (
     users,
 )
 from crosspost.web.signed_media import redact_media_tokens
+from crosspost.web.source_gate import external_sources_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -186,6 +187,13 @@ def create_app() -> FastAPI:
     # Serve frontend SPA — must be after API routes
     if _FRONTEND_DIR.exists():
         app.mount("/static", StaticFiles(directory=_FRONTEND_DIR), name="static")
+
+        @app.get("/editor/config", include_in_schema=False)
+        async def editor_config() -> JSONResponse:
+            return JSONResponse(
+                {"external_sources": external_sources_allowed()},
+                headers={"Cache-Control": "no-store"},
+            )
 
         @app.get("/pwa/config", include_in_schema=False)
         async def pwa_config() -> JSONResponse:
