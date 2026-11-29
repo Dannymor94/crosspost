@@ -414,3 +414,7 @@
 ## Unreleased — live publication capability UX
 
 - Match both editors and immediate retry controls to the live-publication gate; keep draft and schedule workflows available when closed.
+
+## Unreleased — functional checkpoint
+
+- Prevent empty client submission and distinguish unknown, pending, submitted and failed outcomes in admin cards and reports.
