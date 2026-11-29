@@ -126,6 +126,8 @@
           element("p", "Профиль №" + pid),
           element("p", "Аккаунты: " + (card.accounts.map(x=>x.login).join(", ") || "Не созданы")),
           element("p", "Модерация: " + (card.moderation_enabled ? "Включена" : "Выключена")),
+          element("p", "Часовой пояс расписания: " + (card.schedule_zone || "Не настроен")),
+          element("p", "Постов на проверке: " + (card.scheduled_counts.pending_approval || 0)),
           element("h3", "Сохранённые подключения"));
         if (!card.connections.length) result.append(element("p", "Нет сохранённых состояний."));
         for (const row of card.connections) result.append(element("p", row.channel + " — " + label(row.state)));

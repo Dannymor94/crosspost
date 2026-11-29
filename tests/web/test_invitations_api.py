@@ -202,6 +202,8 @@ async def test_support_card_owner_only_and_scoped_audit(registration):
         card = response.json()
         assert card["profile_id"] == old["profile_id"]
         assert card["accounts"] == [{"id": old["id"], "login": "existing"}]
+        assert card["schedule_zone"] is None
+        assert card["scheduled_counts"] == {}
         assert "password_hash" not in response.text
         assert "existing-password" not in response.text
         second = f"/api/users/support/{invite['profile_id']}/inspect"

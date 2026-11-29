@@ -352,3 +352,7 @@ Registration/recovery success requires an explicit ok receipt. Lost/malformed re
 ## T-511 source capability UX (draft)
 
 Admin composer, scheduled editor and import screen read a non-secret no-store external-source capability derived from the same server gate. Default on loading/failure is direct uploads only. Hide unavailable link/folder controls, keep file/table upload and ordinary edits. Development retains prior source controls. Article hint reflects the restriction; backend remains authoritative. CI and actual-form acceptance pending.
+
+## T-408 support and moderation visibility (draft)
+
+Owner support inspection uses the session/profile writer fence before its audited snapshot; includes configured scheduling zone and pending count. Moderation queue distinguishes partial failure from empty, refreshes on uncertain mutation, guards profile changes and displays structured target summaries. Global pending badge is unknown on failed reads instead of fabricating zero. No new support mutation or moderation policy. CI/independent QA pending.
