@@ -91,6 +91,12 @@ jobs:
           docker compose exec -T app /app/.venv/bin/python -c 'from crosspost.web.live_gate import live_publication_enabled; assert not live_publication_enabled()'
           rm -f /tmp/crosspost-csrf-headers /tmp/crosspost-csrf-body
 
+      - name: Verify closed-pilot readiness without claiming publishing readiness
+        run: |
+          curl --silent --show-error --fail --insecure https://localhost/health/pilot | python3 -c 'import json,sys; assert json.load(sys.stdin)=={"status": "ok", "mode": "closed_pilot"}'
+          code=$(curl --silent --insecure -o /dev/null -w '%{http_code}' https://localhost/health)
+          test "$code" = 503
+
       - name: Verify application and persistent SQLite
         run: |
           ok=0

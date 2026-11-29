@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from crosspost.ops.health import HealthConfig, evaluate_readiness
+from crosspost.ops.health import HealthConfig, database_ready, evaluate_readiness
 
 router = APIRouter(tags=["health"])
 
@@ -39,5 +41,46 @@ async def ready(request: Request) -> JSONResponse:
     return JSONResponse(
         {"status": "ok" if result.ready else "unavailable", "error_spike": result.error_spike},
         status_code=200 if result.ready else 503,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+_PILOT_DISABLED = (
+    "CROSSPOST_LIVE_PUBLICATION_ENABLED",
+    "SCHEDULER_ENABLED",
+    "HEALTH_CHECK_ENABLED",
+    "CLIENT_INVITATIONS_ENABLED",
+    "CLIENT_API_CONNECTION_ENABLED",
+    "CLIENT_TELEGRAM_CONNECTION_ENABLED",
+)
+
+
+def _closed_pilot(request: Request) -> bool:
+    state = request.app.state
+    return (
+        os.environ.get("CROSSPOST_AUTH_MODE") == "production"
+        and all(os.environ.get(flag) == "false" for flag in _PILOT_DISABLED)
+        and getattr(state, "scheduler_enabled", None) is False
+        and getattr(state, "scheduler_task", None) is None
+        and getattr(state, "connection_health_enabled", None) is False
+    )
+
+
+@router.get("/health/pilot", include_in_schema=False)
+async def pilot_ready(request: Request) -> JSONResponse:
+    """Closed-pilot HTTP/DB readiness only, never publication readiness."""
+    ready = False
+    if _closed_pilot(request):
+        try:
+            config = HealthConfig.from_env()
+        except (ValueError, OverflowError):
+            pass
+        else:
+            ready = await database_ready(
+                getattr(request.app.state, "health_factory", None), config
+            ) and _closed_pilot(request)
+    return JSONResponse(
+        {"status": "ok" if ready else "unavailable", "mode": "closed_pilot"},
+        status_code=200 if ready else 503,
         headers={"Cache-Control": "no-store"},
     )

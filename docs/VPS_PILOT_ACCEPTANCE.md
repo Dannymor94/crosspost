@@ -47,7 +47,13 @@ a network sandbox; do not use CLI publication, real tokens or real media.
 After Gate A/B PASS, authorized operator builds exact checkout with
 `docker compose -p crosspost-pilot up -d --build` using private server env.
 Validate TLS and canonical hostname, restricted access, status and persistent
-volumes. Use actual trusted certificate for client testing, not insecure curl
+volumes. `GET /health/pilot` must return 200 with
+`{"status":"ok","mode":"closed_pilot"}`; `/health` must return 503 because
+publication readiness requires a running scheduler. The pilot probe checks
+explicitly disabled release flags, startup background-task state and the
+database; it is not proof of network isolation, credentials, or platform
+readiness. Do not configure the existing live-publication Telegram monitor
+against this distinct response contract. Use actual trusted certificate for client testing, not insecure curl
 flags. Bootstrap owner account and MFA through the private terminal only
 (`docker compose -p crosspost-pilot exec app /app/.venv/bin/python -m crosspost user-add --login <owner-login> --role admin`,
 then `user-mfa-enroll --login <owner-login>`); owner enters password and TOTP,

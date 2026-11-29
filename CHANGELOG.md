@@ -434,3 +434,7 @@
 ## Unreleased — editor guidance
 
 - Put text first in the client composer and explain blocked action prerequisites in both role editors. Require a selected date before client scheduling.
+
+## Unreleased — closed-pilot readiness
+
+- Add a distinct fail-closed pilot health endpoint without weakening scheduler readiness or enabling external calls.

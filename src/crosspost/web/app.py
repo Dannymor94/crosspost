@@ -135,7 +135,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Фоновый health-check сессий: проверяет LIVE-подключения, переводит протухшие
     # в needs_relogin до публикации. Выключается флагом HEALTH_CHECK_ENABLED=false.
     health_task: asyncio.Task | None = None
-    if parse_bool(os.environ.get("HEALTH_CHECK_ENABLED", "true")):
+    app.state.connection_health_enabled = parse_bool(os.environ.get("HEALTH_CHECK_ENABLED", "true"))
+    if app.state.connection_health_enabled:
         from crosspost.sessions.health import HealthChecker  # noqa: PLC0415
 
         health_checker = HealthChecker.from_env(factory)
@@ -154,6 +155,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
                 await scheduler_task
         app.state.scheduler_task = None
         app.state.scheduler_enabled = None
+        app.state.connection_health_enabled = None
         app.state.health_factory = None
         app.state.health_error_cache = None
         await client_telegram.close_all()
