@@ -360,3 +360,7 @@ Owner support inspection uses the session/profile writer fence before its audite
 ## T-513 moderation history (draft)
 
 New moderation rejection stores an explicit non-null reason marker even if the owner leaves the reason blank. Scoped history exposes the reason and distinguishes new rejections from cancellations; old NULL rows remain ambiguous and are not rewritten. Limit new rejection reason to 1000 characters. No publication or retry policy change. CI/independent QA pending.
+
+## T-402 shared attention center (draft)
+
+Admin and client home now share a scoped recent-publication attention panel, explicit refresh, expandable warning list, moderation reason and links to history/owner diagnostics. Read-only projection of last 20 saved history entries, not persistent unread state or external delivery. No new mutation or notification transport. CI and actual-page acceptance pending.

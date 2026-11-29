@@ -402,3 +402,7 @@
 ## Unreleased — moderation history
 
 - Retain the distinction between newly rejected and cancelled posts and show the optional moderation reason in scoped history. Historical NULL markers are unchanged.
+
+## Unreleased — shared attention center
+
+- Share recent publication warnings across both roles with refresh, expansion and history navigation; show moderation reasons without automatic resend.

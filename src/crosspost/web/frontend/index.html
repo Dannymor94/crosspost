@@ -2461,6 +2461,7 @@ function NoProfileView() {
 
 const CalendarPanel=window.CrosspostCalendarView.create(h,{useState,useEffect,useRef});
 const HistoryPanel=window.CrosspostHistoryView.create(h,{useState,useEffect,useRef});
+const AttentionPanel=window.CrosspostHistoryView.createAttention(h,{useState,useEffect});
 const ADMIN_ITEMS = Object.freeze([
   {id:"home",label:"Обзор",icon:"home"},
   {id:"publish",label:"Публикации",icon:"posts"},
@@ -2502,6 +2503,7 @@ function AdminOverview({active,onNavigate}) {
       h("div",{className:"cp-row"},
         h("button",{className:"cp-button",onClick:()=>onNavigate("moderation")},"На проверке"),
         h("button",{className:"cp-button",onClick:()=>onNavigate("channels"),disabled:!active},"Подключения"))),
+    active && h(AttentionPanel,{key:active.id,pid:active.id,onHistory:()=>onNavigate("history"),onDiagnostics:()=>onNavigate("console")}),
     active && h("div",{className:"cp-panel cp-stack","aria-live":"polite"},
       h("h2",null,"Активное расписание"),
       overview.kind==="loading" ? h("p",null,"Загружаем расписание…") :
