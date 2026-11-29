@@ -20,7 +20,9 @@ SPEC.loader.exec_module(storage)
 )
 def test_reserved_bytes_and_inodes(tmp_path, monkeypatch, blocks, inodes, expected):
     monkeypatch.setattr(
-        os, "statvfs", lambda _path: SimpleNamespace(f_bavail=blocks, f_frsize=4096, f_favail=inodes)
+        os,
+        "statvfs",
+        lambda _path: SimpleNamespace(f_bavail=blocks, f_frsize=4096, f_favail=inodes),
     )
     result = storage.check_directory(tmp_path, 409600, 100)
     assert result["ok"] is expected
