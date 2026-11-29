@@ -49,6 +49,7 @@ class HistoryEntry(BaseModel):
     created_at_utc: str
     text: str | None
     status: str
+    reject_reason: str | None = None
     outcomes: list[HistoryOutcome]
     coverage: Literal["observed_only"] = "observed_only"
 
@@ -180,6 +181,7 @@ class HistoryRepository:
             ]
             status = observed_status(outcomes)
             text: str | None = None
+            reject_reason: str | None = None
             if source == "scheduled":
                 post = await self.session.scalar(
                     select(ScheduledPost).where(
@@ -191,7 +193,8 @@ class HistoryRepository:
                 text = post.text
                 lifecycle = str(post.status)
                 if lifecycle == "cancelled":
-                    status = "rejected" if post.reject_reason else "cancelled"
+                    status = "rejected" if post.reject_reason is not None else "cancelled"
+                    reject_reason = post.reject_reason
                 elif lifecycle in {"scheduled", "pending_approval", "publishing"}:
                     status = lifecycle
             entries.append(
@@ -201,6 +204,7 @@ class HistoryRepository:
                     created_at_utc=row["stamp"] + "Z",
                     text=text,
                     status=status,
+                    reject_reason=reject_reason,
                     outcomes=outcomes,
                 )
             )

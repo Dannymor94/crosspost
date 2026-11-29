@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from crosspost.db.engine import create_engine_and_tables
 from crosspost.db.models import Profile, Publication, Role, ScheduledPost, User
+from crosspost.db.publication_repo import PublicationRepository
 from crosspost.web import deps
 from crosspost.web.app import create_app
 
@@ -155,5 +156,28 @@ async def test_history_scope_equal_timestamp_and_observed_outcomes(tmp_path):
             assert (
                 await client.post("/api/profiles/2/history/search", json={"query": "PRIVATE"})
             ).status_code == 403
+
+            # New moderation rejections retain an explicit marker, even when
+            # no reason was supplied. Old NULL cancellations stay ambiguous.
+            async with AsyncSession(engine) as session:
+                for post_id, reason in [(1, ""), (2, "Needs revision")]:
+                    post = await session.get(ScheduledPost, post_id)
+                    assert post is not None
+                    post.status = "pending_approval"
+                    await session.commit()
+                    assert await PublicationRepository(session, profile_id=1).reject_pending(
+                        post_id, reason
+                    )
+            result = await client.get(url)
+            assert result.status_code == 200
+            scheduled = {
+                entry["key"]: entry
+                for entry in result.json()["entries"]
+                if entry["source"] == "scheduled"
+            }
+            assert scheduled["1"]["status"] == "rejected"
+            assert scheduled["1"]["reject_reason"] == ""
+            assert scheduled["2"]["status"] == "rejected"
+            assert scheduled["2"]["reject_reason"] == "Needs revision"
     finally:
         await engine.dispose()

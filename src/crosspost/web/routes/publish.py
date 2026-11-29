@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from crosspost.channels.validators import PLATFORM_ORDER, VALIDATORS
 from crosspost.content.canonical import CanonicalContent, ContentType
@@ -1781,7 +1781,7 @@ async def approve_post(
 
 
 class RejectBody(BaseModel):
-    reason: str = ""
+    reason: str = Field(default="", max_length=1000)
 
 
 @router.post("/api/profiles/{profile_id}/scheduled/{scheduled_id}/reject")

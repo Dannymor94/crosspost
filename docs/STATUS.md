@@ -356,3 +356,7 @@ Admin composer, scheduled editor and import screen read a non-secret no-store ex
 ## T-408 support and moderation visibility (draft)
 
 Owner support inspection uses the session/profile writer fence before its audited snapshot; includes configured scheduling zone and pending count. Moderation queue distinguishes partial failure from empty, refreshes on uncertain mutation, guards profile changes and displays structured target summaries. Global pending badge is unknown on failed reads instead of fabricating zero. No new support mutation or moderation policy. CI/independent QA pending.
+
+## T-513 moderation history (draft)
+
+New moderation rejection stores an explicit non-null reason marker even if the owner leaves the reason blank. Scoped history exposes the reason and distinguishes new rejections from cancellations; old NULL rows remain ambiguous and are not rewritten. Limit new rejection reason to 1000 characters. No publication or retry policy change. CI/independent QA pending.
