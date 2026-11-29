@@ -428,3 +428,7 @@ Replaces #111 temporary production denial with a protected local-file batch. Pro
 ## T-410 import settings mutation fence (draft)
 
 Explicit preview mapping persistence and import settings PUT now check actor/profile incarnation under writer fence. PUT writes both settings atomically after source-policy check. Denied-fence regression covers preview and PUT; actual concurrent revocation remains independent QA. CI pending.
+
+## T-410 safe media responses (draft)
+
+Coordinator review identified active MIME types served on the application origin and unconstrained diagnostic screenshot path. Both media response routes now use an explicit passive MIME allowlist; other types download as octet-stream, with no-store/nosniff/sandbox headers. Admin screenshot reads resolve inside configured screenshot root and require PNG suffix. Tests cover HTML/SVG/XML/PDF, escape and symlink; CI and independent QA pending. This does not certify file contents, add antivirus, change upload eligibility or delete media.

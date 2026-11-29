@@ -63,6 +63,7 @@ from crosspost.scheduler.schedule_time import (
 )
 from crosspost.web import media as media_store
 from crosspost.web.deps import AdminUser, CurrentUser, SessionDep, require_profile_access
+from crosspost.web.file_response import safe_media_response
 from crosspost.web.live_gate import require_live_publication
 from crosspost.web.moderation import require_unmoderated_action
 from crosspost.web.operation_admission import (
@@ -1238,10 +1239,6 @@ async def scheduled_media(profile_id: int, scheduled_id: int, index: int, sessio
     Конфайнмент: путь должен быть внутри media root; выход за root → 404.
     Изоляция: пост должен принадлежать profile_id; иначе 404.
     """
-    import mimetypes
-
-    from starlette.responses import FileResponse
-
     profile_repo, pub_repo = _repos(session, profile_id)
     await _require_profile(profile_repo, profile_id)
 
@@ -1265,8 +1262,7 @@ async def scheduled_media(profile_id: int, scheduled_id: int, index: int, sessio
     if not candidate.is_file():
         raise HTTPException(status_code=404, detail="Файл не найден на диске")
 
-    mime, _ = mimetypes.guess_type(candidate.name)
-    return FileResponse(str(candidate), media_type=mime or "application/octet-stream")
+    return safe_media_response(candidate)
 
 
 @router.get("/api/profiles/{profile_id}/scheduled/{scheduled_id}", response_model=ScheduledOut)

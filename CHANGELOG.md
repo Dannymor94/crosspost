@@ -470,3 +470,7 @@
 ## Unreleased — import settings admission
 
 - Fence preview mapping persistence and atomically update import settings after source validation.
+
+## Unreleased — safe media responses
+
+- Serve only passive media types inline; force active/unknown types to download and confine admin diagnostic PNGs to the screenshot root.

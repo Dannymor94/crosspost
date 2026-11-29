@@ -10,11 +10,11 @@ Every failure path returns 404 with no detail (no info leakage).
 from __future__ import annotations
 
 import logging
-import mimetypes
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
+from crosspost.web.file_response import safe_media_response
 from crosspost.web.media import _media_root
 from crosspost.web.signed_media import verify_media_token
 
@@ -44,5 +44,4 @@ async def serve_public_media(token: str) -> FileResponse:
         logger.debug("public-media: file not found for token %s", token_prefix)
         raise HTTPException(status_code=404)
 
-    media_type, _ = mimetypes.guess_type(str(candidate))
-    return FileResponse(candidate, media_type=media_type or "application/octet-stream")
+    return safe_media_response(candidate)

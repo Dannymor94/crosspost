@@ -3808,3 +3808,28 @@ async def test_revocation_wins_before_calendar_mutation(
         settings = ProfileSettingsRepository(session, profile_id=pid)
         assert await settings.get_schedule_timezone() == "Europe/Berlin"
         assert not await settings.get_client_moderation()
+
+
+async def test_scheduled_media_active_format_is_download_only(client, factory, tmp_path):
+    from pathlib import Path
+
+    from sqlalchemy import update as sql_update
+
+    from crosspost.db.models import ScheduledPost
+
+    pid = await _make_profile_with_live(factory, ["telegram"])
+    post_id, _ = await _make_scheduled_with_real_media(factory, client, pid, tmp_path)
+    path = Path(tmp_path / "media" / "active.html")
+    path.write_text("<script>/* synthetic */</script>")
+    async with factory() as s:
+        await s.execute(
+            sql_update(ScheduledPost)
+            .where(ScheduledPost.id == post_id)
+            .values(media_paths=[str(path)])
+        )
+        await s.commit()
+    response = await client.get(f"/api/profiles/{pid}/scheduled/{post_id}/media/0")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/octet-stream"
+    assert response.headers["content-disposition"].startswith("attachment")
+    assert response.headers["x-content-type-options"] == "nosniff"

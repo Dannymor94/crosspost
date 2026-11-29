@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
@@ -23,6 +24,7 @@ from pydantic import BaseModel
 
 from crosspost.db.log_repo import LogRepository
 from crosspost.web.deps import SessionDep, require_admin
+from crosspost.web.file_response import safe_media_response
 
 # Весь роутер — только админ. client → 403 на бэкенде, не полагаемся на UI.
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_admin)])
@@ -147,7 +149,13 @@ async def admin_log_screenshot(log_id: int, session: SessionDep) -> FileResponse
     lg = await LogRepository(session).get(log_id)
     if lg is None or not lg.screenshot_path:
         raise HTTPException(status_code=404, detail="Скриншот не найден")
-    path = Path(lg.screenshot_path)
-    if not path.is_file():
+    try:
+        root = Path(os.environ.get("SCREENSHOT_DIR", "runtime/screenshots")).resolve()
+        path = Path(lg.screenshot_path).resolve()
+        path.relative_to(root)
+        available = path.suffix.lower() == ".png" and path.is_file()
+    except (OSError, ValueError, RuntimeError):
+        available = False
+    if not available:
         raise HTTPException(status_code=404, detail="Файл скриншота недоступен")
-    return FileResponse(path, media_type="image/png")
+    return safe_media_response(path)
