@@ -145,7 +145,7 @@ def test_editor_config_matches_external_source_gate(monkeypatch, mode, allowed):
     assert response.json() == {
         "external_sources": allowed,
         "live_publication": allowed,
-        "bulk_import": allowed,
+        "bulk_import": True,
     }
     assert response.headers["cache-control"] == "no-store"
 

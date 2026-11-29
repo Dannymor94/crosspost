@@ -32,3 +32,5 @@ only; individual scheduling remains available. Owner scope decision and
 independent QA required. Full bulk import is not accepted for deployment until
 atomic replay-safe batch admission is implemented, or the limited pilot scope
 is approved.
+
+Successor proposal implements fenced atomic local bulk scheduling and exact-payload replay rejection. Do not treat #111 preview-only restriction or the successor as approved until exact-head review; no live deployment. No semantic dedup or recovered receipt API.

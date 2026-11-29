@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -24,6 +25,7 @@ from crosspost.channels.validators import VALIDATORS
 from crosspost.content.canonical import ContentType
 from crosspost.content.capabilities import supports
 from crosspost.db.models import ConnectionState
+from crosspost.db.operation_repo import OperationConflict, OperationRepository
 from crosspost.db.profile_repo import ProfileRepository
 from crosspost.db.publication_repo import PublicationRepository
 from crosspost.db.settings_repo import ProfileSettingsRepository
@@ -34,6 +36,7 @@ from crosspost.orchestrator.task import new_publication_id
 from crosspost.scheduler.import_plan import (
     ImportReport,
     PlanImportError,
+    ResolvedRow,
     RowProblem,
     analyze_headers,
     build_plan,
@@ -48,6 +51,8 @@ from crosspost.web import media as media_store
 from crosspost.web.auth_guard import production_mode
 from crosspost.web.deps import CurrentUser, SessionDep, require_profile_access
 from crosspost.web.moderation import require_unmoderated_action
+from crosspost.web.operation_admission import immediate_fingerprint, operation_conflict
+from crosspost.web.session_fence import acquire_admission_fence, admission_identity
 from crosspost.web.source_gate import (
     check_content_sources,
     external_sources_allowed,
@@ -282,6 +287,7 @@ async def _validate_channels(
     content_type: str,
     *,
     session,
+    seed_legacy: bool = True,
 ) -> None:
     """Проверка выбора на уровне ЦЕЛИ (мультицели): канал enabled/live/поддерживает,
     а для needs_target — выбранная цель существует (или, для legacy-выбора без
@@ -317,7 +323,7 @@ async def _validate_channels(
                 target = None
             if target is None or target.channel != ch:
                 raise HTTPException(status_code=422, detail=f"'{ch}': выбранная цель не найдена")
-        elif not await trepo.list_targets(ch):
+        elif not await trepo.list_targets(ch, seed_legacy=seed_legacy):
             raise HTTPException(
                 status_code=422,
                 detail=f"'{ch}': укажите «{v.target_label.lower()}» в настройках",
@@ -395,8 +401,9 @@ async def import_preview(
 
 
 def bulk_import_allowed() -> bool:
-    # Batch admission, atomic row persistence and replay safety are not yet reviewed.
-    return not production_mode()
+    # Production still denies external sources and requires the protected local path.
+    production_mode()
+    return True
 
 
 def require_bulk_import() -> None:
@@ -443,11 +450,20 @@ async def import_commit(
     profile_repo = ProfileRepository(session, vault=get_vault())
     pub_repo = PublicationRepository(session, profile_id=profile_id)
 
-    if await profile_repo.get_profile(profile_id) is None:
-        raise HTTPException(status_code=404, detail="Profile not found")
+    identity = await admission_identity(session, user, profile_id)
+    protected = production_mode()
+    if protected and schedule_zone is None:
+        raise HTTPException(422, "Для импорта укажите часовой пояс профиля")
 
     await require_unmoderated_action(user, session, profile_id)
-    await _validate_channels(profile_repo, profile_id, channel_list, content_type, session=session)
+    await _validate_channels(
+        profile_repo,
+        profile_id,
+        channel_list,
+        content_type,
+        session=session,
+        seed_legacy=not protected,
+    )
 
     data, filename = await _load_table_bytes(table, sheet_url)
     settings = ProfileSettingsRepository(session, profile_id=profile_id)
@@ -481,12 +497,39 @@ async def import_commit(
             check_content_sources(
                 "", row.article_text or (row.text if content_type == "article" else "")
             )
-    if explicit_mapping:
-        await settings.set_column_mapping(explicit_mapping)
+    # The protected key depends on exact submitted data and profile incarnation,
+    # not a browser session or mutable stored defaults. Re-login cannot re-admit it.
+    operation_key = None
+    fingerprint = None
+    operation_repo = OperationRepository(session, actor_id=user.id, profile_id=profile_id)
+    if protected:
+        fingerprint = await immediate_fingerprint(
+            {
+                "table_sha256": hashlib.sha256(data).hexdigest(),
+                "table_name": filename,
+                "channels": channel_list,
+                "content_type": content_type,
+                "start_date": start_date,
+                "times_csv": times_csv,
+                "interval": interval,
+                "interval_n": interval_n,
+                "weekdays_csv": weekdays_csv,
+                "column_mapping": explicit_mapping,
+                "schedule_zone": schedule_zone,
+            },
+            real_media,
+            kind="bulk_import",
+        )
+        material = (
+            f"bulk-import-v1:{profile_id}:{identity.profile_created_at.isoformat()}:{fingerprint}"
+        )
+        operation_key = hashlib.sha256(material.encode()).hexdigest()[:32]
+        if await operation_repo.exists(operation_key):
+            raise operation_conflict()
 
     problems: list[RowProblem] = list(report.problems)
     commit_warnings: list[RowProblem] = list(report.warnings)
-    created = 0
+    prepared: list[tuple[ResolvedRow, list[str]]] = []
 
     for rrow in report.resolved:
         saved_paths: list[str] = []
@@ -504,7 +547,10 @@ async def import_commit(
                     )
                 else:
                     await upload.seek(0)
-                    saved_paths = await media_store.save_uploads([upload], key)
+                    try:
+                        saved_paths = await media_store.save_uploads([upload], key)
+                    except media_store.MediaUploadError as exc:
+                        raise HTTPException(422, str(exc)) from exc
             elif rrow.media_source:
                 # Внешний источник (папка/http/Яндекс.Диск) — скачиваем/читаем сейчас.
                 try:
@@ -552,6 +598,41 @@ async def import_commit(
         if _skip:
             continue
 
+        prepared.append((rrow, saved_paths))
+
+    # File preparation is outside the writer transaction. The database batch,
+    # mapping and durable operation receipt commit together or roll back together.
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
+    await require_unmoderated_action(user, session, profile_id)
+    await _validate_channels(
+        profile_repo,
+        profile_id,
+        channel_list,
+        content_type,
+        session=session,
+        seed_legacy=False,
+    )
+    if await _import_zone(settings, schedule_zone) != zone:
+        raise HTTPException(409, "Часовой пояс изменился")
+    if not explicit_mapping and await settings.get_column_mapping() != mapping:
+        raise HTTPException(409, "Сопоставление колонок изменилось. Повторите предпросмотр.")
+    reservation = None
+    if operation_key is not None:
+        assert fingerprint is not None
+        try:
+            reservation = await operation_repo.reserve(
+                operation_key, kind="bulk_import", fingerprint=fingerprint, commit=False
+            )
+        except OperationConflict as exc:
+            raise operation_conflict() from exc
+        if not reservation.acquired:
+            await session.rollback()
+            raise operation_conflict()
+    if explicit_mapping:
+        await settings.set_column_mapping(explicit_mapping, commit=False)
+    created = 0
+    for rrow, saved_paths in prepared:
         if zone is not None and rrow.scheduled_at <= datetime.now(UTC):
             problems.append(RowProblem(rrow.row_number, rrow.file, "Время публикации уже прошло"))
             continue
@@ -570,10 +651,11 @@ async def import_commit(
             scheduled_at=wall,
             scheduled_at_utc=utc_time,
             article_text=rrow.article_text or None,
+            commit=False,
         )
         created += 1
 
-    return CommitOut(
+    result = CommitOut(
         created=created,
         problems=[
             ProblemOut(row_number=p.row_number, file=p.file, reason=p.reason) for p in problems
@@ -584,6 +666,13 @@ async def import_commit(
         ],
         skipped_count=len(problems),
     )
+    if reservation is not None:
+        await operation_repo.finish(
+            reservation.publication_id, [{"status": "bulk_scheduled", "created": str(created)}]
+        )
+    else:
+        await session.commit()
+    return result
 
 
 @router.get("/api/profiles/{profile_id}/import/settings", response_model=SettingsOut)

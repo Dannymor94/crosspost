@@ -4369,6 +4369,7 @@ function ImportView({ profile }) {
   const [scheduled, setScheduled] = useState([]);
   const [busy, setBusy] = useState(false);
   const [committing, setCommitting] = useState(false);
+  const importBusy = useRef(false);
   const [alert, setAlert] = useState(null);
 
   const loadTargets = useCallback(async () => {
@@ -4440,8 +4441,9 @@ function ImportView({ profile }) {
   function applyMapping(m) { setMapping(m); preview(m); }
 
   async function commit() {
-    if (!editorPolicy.bulkImport || committing) return;
+    if (!editorPolicy.bulkImport || importBusy.current) return;
     if (!zone || report?.schedule_zone !== zone) { setAlert({type:"error", text:"Повторите предпросмотр после настройки часового пояса."}); return; }
+    importBusy.current = true;
     setCommitting(true); setAlert(null); setCommitInfo(null);
     try {
       const fd = new FormData();
@@ -4452,6 +4454,9 @@ function ImportView({ profile }) {
       appendRule(fd);
       if (Object.keys(mapping).length) fd.append("column_mapping", JSON.stringify(mapping));
       const res = await api.postForm(`${base}/import/commit`, fd);
+      if (!Number.isSafeInteger(res?.created) || res.created < 0 ||
+          !Number.isSafeInteger(res.skipped_count) || !Array.isArray(res.warnings) ||
+          !Array.isArray(res.problems)) throw new Error("Не получена квитанция импорта");
       const parts = [`создано ${res.created}`];
       if ((res.warnings || []).length > 0) parts.push(`без фото: ${res.warnings.length}`);
       if (res.skipped_count > 0) parts.push(`пропущено ${res.skipped_count}`);
@@ -4459,8 +4464,11 @@ function ImportView({ profile }) {
       setCommitInfo(res);
       setReport(null); setTable(null); setSheetUrl(""); setImages([]);
       loadScheduled();
-    } catch (ex) { setAlert({ type: "error", text: ex.message }); }
-    finally { setCommitting(false); }
+    } catch (ex) {
+      setAlert({type:"error",text:`Результат импорта не подтверждён: ${ex.message}. Проверьте расписание перед изменением плана или новым импортом.`});
+      loadScheduled();
+    }
+    finally { importBusy.current = false; setCommitting(false); }
   }
 
   const eligibleCount = (targets || []).filter((t) => t.eligible).length;
@@ -4502,7 +4510,9 @@ function ImportView({ profile }) {
   return h("div", null,
     h("h1", { className: "page-title" }, "Импорт контент-плана"),
     !editorPolicy.bulkImport && h("p",{className:"form-hint",role:"status"},
-      "Доступен предпросмотр. Массовое планирование пока недоступно; отдельные посты можно запланировать в редакторе."),
+      "Разрешение массового планирования не подтверждено."),
+    editorPolicy.bulkImport && !externalSources && h("p",{className:"form-hint"},
+      "Повтор того же файла с теми же параметрами заблокирован. После сбоя проверьте расписание, не меняйте параметры ради повторной отправки."),
     h("p", { className: "form-hint" }, zone ? "Часовой пояс импорта: " + zone : "Настройте часовой пояс профиля в редакторе публикаций, затем обновите страницу."),
     h("p", { className: "page-subtitle" }, `ПРОФИЛЬ · ${profile.name}`),
 

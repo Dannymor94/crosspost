@@ -61,10 +61,10 @@ class OperationRepository:
     ) -> Reservation:
         if not re.fullmatch(r"[0-9a-f]{32}", operation_id):
             raise ValueError("invalid operation ID")
-        if kind not in {"immediate", "scheduled"}:
+        if kind not in {"immediate", "scheduled", "bulk_import"}:
             raise ValueError("invalid operation kind")
-        if not commit and kind != "scheduled":
-            raise ValueError("only scheduled admission may share a transaction")
+        if not commit and kind not in {"scheduled", "bulk_import"}:
+            raise ValueError("only scheduling admission may share a transaction")
         if not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
             raise ValueError("invalid request fingerprint")
         if self._profile_id <= 0 or self._actor_id <= 0:

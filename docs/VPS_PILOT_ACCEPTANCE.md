@@ -188,3 +188,7 @@ preview remains available. Individual editor scheduling is unchanged.
 Do not work around the gate using development authentication. Owner must
 accept this limited pilot scope or require atomic, fenced, replay-safe batch
 admission before deployment. This is not a permanent import policy.
+
+### Alternative to bulk-import restriction (proposed successor)
+
+Protected atomic local import is implemented in the successor candidate. Same exact table bytes/name, ordered media and request parameters are blocked per profile incarnation, including after logout or cancellation; intentionally different input is a separate operation. No semantic duplicate detection or recovery receipt API. Review the calendar before changing a plan after an uncertain response. Production requires configured explicit timezone; external sources remain disabled. Development remote inputs are not covered by the exact replay marker. Database transaction excludes file preparation; orphan staging is possible and must not be automatically removed. This supersedes the restriction only after independent acceptance and owner approval; resource limits and import preview/settings mutation fencing remain separate checks.
