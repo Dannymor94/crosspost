@@ -178,3 +178,13 @@ and /health. Neither monitor checks backup freshness or disk capacity; those
 remain private host-side checks. Before live use, test real alert delivery,
 outage and recovery from the independent host. Do not relax ingress to allow
 monitoring. No monitor or Telegram bot activated by this change.
+
+### Proposed bulk-import pilot boundary (owner scope decision required)
+
+The legacy import commit writes rows individually and has no durable batch
+admission key. A lost response/replay or revocation race is not safe. This
+candidate disables bulk commit in production, including direct-file imports;
+preview remains available. Individual editor scheduling is unchanged.
+Do not work around the gate using development authentication. Owner must
+accept this limited pilot scope or require atomic, fenced, replay-safe batch
+admission before deployment. This is not a permanent import policy.

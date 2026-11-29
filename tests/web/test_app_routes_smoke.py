@@ -142,7 +142,11 @@ def test_editor_config_matches_external_source_gate(monkeypatch, mode, allowed):
     client = TestClient(create_app())
     response = client.get("/editor/config")
     assert response.status_code == 200
-    assert response.json() == {"external_sources": allowed, "live_publication": allowed}
+    assert response.json() == {
+        "external_sources": allowed,
+        "live_publication": allowed,
+        "bulk_import": allowed,
+    }
     assert response.headers["cache-control"] == "no-store"
 
 
@@ -150,4 +154,8 @@ def test_editor_config_live_gate_explicitly_disabled(monkeypatch):
     monkeypatch.setenv("CROSSPOST_AUTH_MODE", "development")
     monkeypatch.setenv("CROSSPOST_LIVE_PUBLICATION_ENABLED", "false")
     response = TestClient(create_app()).get("/editor/config")
-    assert response.json() == {"external_sources": True, "live_publication": False}
+    assert response.json() == {
+        "external_sources": True,
+        "live_publication": False,
+        "bulk_import": True,
+    }

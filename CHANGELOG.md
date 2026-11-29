@@ -458,3 +458,7 @@
 ## Unreleased — closed-pilot monitoring
 
 - Support a distinct closed-pilot external health monitor mode and separate transition state, without reporting the ability to publish.
+
+## Unreleased — proposed bulk import containment
+
+- Disable bulk scheduling in production until atomic admission and replay-safe batch creation are implemented and reviewed; preserve preview and individual scheduling.

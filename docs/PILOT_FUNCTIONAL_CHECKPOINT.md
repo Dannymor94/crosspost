@@ -26,3 +26,9 @@ Review base: #99 candidate `ede7de91855e7cc41dc9dae9029cf23bd8cd21f6`. This is a
 ## Outside current closed-pilot scope
 
 Full reusable media library, saved templates and deletion, external notification transport, new channels, automatic token renewal, Telegram Companion, per-platform text and live rollout are not represented as delivered. Remote sheet/media import, browser-provider self-service and real account onboarding remain separate security/provider gates. T-212 policy is not changed. This checkpoint does not waive any existing roadmap or owner decision.
+
+Update: proposed T-410 production bulk-commit containment retains local preview
+only; individual scheduling remains available. Owner scope decision and
+independent QA required. Full bulk import is not accepted for deployment until
+atomic replay-safe batch admission is implemented, or the limited pilot scope
+is approved.
