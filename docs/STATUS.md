@@ -408,3 +408,7 @@ Operator-only read-only filesystem probe for runtime and backup mounts checks av
 ## T-207 verified scheduled backup job (draft)
 
 One-shot SQLite job for explicit external scheduling: private directory, nonblocking per-destination file lock, reserve plus two times database/WAL capacity floor, existing online snapshot and independent verification of generated pair, no rotation, sanitized status. Docker smoke exercises job before quiesced full restore. No timer installed; proposed daily cadence and unencrypted local-only scope documented. CI/independent QA pending.
+
+## T-207 backup freshness check (draft)
+
+Operator-only read-only freshness mode verifies newest timestamp-named SQLite snapshot under shared nonblocking scheduled-job lock, uses authenticated timestamp, fails on corruption/future date, and distinguishes missing/stale from fresh. Proposed maximum age 36h for daily backups. Does not verify older archives, reserve space, or install a timer. CI/independent QA pending.

@@ -154,3 +154,12 @@ This is a DB-only, local, unencrypted copy (authenticated, not encrypted).
 The required quiesced full bundle still includes media, browser profiles and
 settings; separate encrypted offsite custody and key escrow remain Gate D.
 Never put the archives in a public directory or attach them to a report.
+
+For freshness monitoring run the same command with `--check-freshness`.
+The default maximum age is 36 hours (proposed daily backup plus 12h margin).
+Exit 0 = newest named pair verified and fresh; 1 = missing or stale; 2 =
+corrupt, busy, invalid or unreadable. Verify every expected run separately;
+this check does not prove that earlier scheduled executions succeeded.
+The job shares the scheduled writer's lock and does not silently choose an
+older snapshot if the newest is corrupted. Run on a private operator timer,
+not on a public endpoint; no timer has been enabled yet.
