@@ -90,7 +90,10 @@ def test_reject_without_reason_ok(db_session, profile_id):
             assert ok is True
             post = await repo.get_scheduled(pid)
             assert post is not None
-            assert post.reject_reason is None
+            # Empty string marks a deliberate rejection without a reason.
+            # NULL remains reserved for ordinary/legacy ambiguous cancellation.
+            assert post.reject_reason == ""
+            assert str(post.status) == "cancelled"
 
     asyncio.run(_run())
 
