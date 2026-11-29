@@ -66,9 +66,7 @@ class ProfileSettingsRepository:
         value = await self.get(_KEY_COLUMN_MAPPING)
         return dict(value) if value else {}
 
-    async def set_column_mapping(
-        self, mapping: dict[str, str], *, commit: bool = True
-    ) -> None:
+    async def set_column_mapping(self, mapping: dict[str, str], *, commit: bool = True) -> None:
         await self.set(_KEY_COLUMN_MAPPING, dict(mapping), commit=commit)
 
     async def get_media_folder(self) -> str:
