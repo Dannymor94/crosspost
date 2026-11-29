@@ -494,9 +494,13 @@ body {
   background: var(--bg-panel);
   border: 1px solid var(--border-f);
   border-radius: var(--radius-lg);
-  padding: 28px;
+  padding: clamp(16px, 4vw, 28px);
   width: 100%;
   max-width: 460px;
+  min-width: 0;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   box-shadow: 0 24px 48px rgba(0,0,0,.6);
 }
 .modal-header {
@@ -505,7 +509,7 @@ body {
 }
 .modal-title { font-size: 16px; font-weight: 700; color: var(--text-1); }
 .modal-close {
-  width: 28px; height: 28px;
+  width: 44px; height: 44px; flex-shrink: 0;
   background: none; border: none;
   color: var(--text-3); cursor: pointer;
   border-radius: 4px; font-size: 18px; line-height: 1;
@@ -1247,6 +1251,7 @@ body {
 <script src="/static/shared/ux-overview.js"></script>
 <script src="/static/shared/ux-editor-preview.js"></script>
 <script src="/static/shared/ux-editor-policy.js"></script>
+<script src="/static/shared/ux-dialog.js"></script>
 <script src="/static/shared/ux-calendar.js"></script>
 <script src="/static/shared/ux-calendar-view.js"></script>
 <script src="/static/shared/ux-history-view.js"></script>
@@ -1264,7 +1269,7 @@ body {
 <script type="module">
 // ── Local, integrity-pinned React distribution ────────────────────────────
 const React = window.React;
-const { createElement: h, useState, useEffect, useCallback, useRef, useMemo, Component } = React;
+const { createElement: h, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, Component } = React;
 const { createRoot } = window.ReactDOM;
 
 // ── API helpers ────────────────────────────────────────────────────────────
@@ -1415,15 +1420,13 @@ function Alert({ type, children, onDismiss }) {
 }
 
 function Modal({ title, onClose, children, wide }) {
-  // close on Escape
-  useEffect(() => {
-    const handler = (e) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [onClose]);
+  const panel = useRef(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useLayoutEffect(() => window.CrosspostDialog.mount(panel.current, () => closeRef.current()), []);
 
   return h("div", { className: "modal-backdrop", onClick: (e) => { if (e.target === e.currentTarget) onClose(); } },
-    h("div", { className: `modal${wide ? " modal-wide" : ""}`, role: "dialog", "aria-modal": true, "aria-label": title },
+    h("div", { ref: panel, tabIndex: -1, className: `modal${wide ? " modal-wide" : ""}`, role: "dialog", "aria-modal": true, "aria-label": title },
       h("div", { className: "modal-header" },
         h("h2", { className: "modal-title" }, title),
         h("button", { className: "modal-close", onClick: onClose, "aria-label": "Закрыть" }, "×"),
