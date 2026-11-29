@@ -5,7 +5,7 @@ name: crosspost
 services:
   app:
     build: .
-    image: crosspost:local
+    image: "${CROSSPOST_IMAGE:-crosspost:local}"
     init: true
     restart: unless-stopped
     # Do not expose unaudited admin routes on the public network before T-302/T-409.
