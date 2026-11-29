@@ -36,6 +36,7 @@ def _route_keys():
 _EXPECTED: list[tuple[str, str]] = [
     ("GET", "/health"),
     ("GET", "/health/live"),
+    ("GET", "/health/pilot"),
     ("GET", "/pwa/config"),
     ("GET", "/editor/config"),
     ("GET", "/pwa/manifest.webmanifest"),

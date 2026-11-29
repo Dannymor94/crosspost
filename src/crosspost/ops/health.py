@@ -166,6 +166,22 @@ def _scheduler_healthy(
     )
 
 
+async def database_ready(
+    factory: async_sessionmaker[AsyncSession] | None, config: HealthConfig
+) -> bool:
+    """Bounded read of the actual application schema, not a constant SELECT."""
+    if factory is None:
+        return False
+    try:
+        async with asyncio.timeout(config.db_timeout_seconds):
+            async with factory() as session:
+                await session.execute(text("SELECT 1 FROM profiles LIMIT 1"))
+    except Exception:  # noqa: BLE001 — do not expose database details
+        logger.warning("health DB check failed")
+        return False
+    return True
+
+
 async def evaluate_readiness(
     factory: async_sessionmaker[AsyncSession] | None,
     *,
@@ -186,14 +202,7 @@ async def evaluate_readiness(
     ):
         return HealthResult(ready=False)
 
-    try:
-        async with asyncio.timeout(config.db_timeout_seconds):
-            async with factory() as session:
-                # A constant SELECT can succeed without touching the database file.
-                # Probe a mandatory schema table to detect broken/missing DBs.
-                await session.execute(text("SELECT 1 FROM profiles LIMIT 1"))
-    except Exception:  # noqa: BLE001 — health must not expose DB error detail
-        logger.warning("health DB check failed")
+    if not await database_ready(factory, config):
         return HealthResult(ready=False)
 
     # A scheduler may have terminated while the DB probe was waiting.

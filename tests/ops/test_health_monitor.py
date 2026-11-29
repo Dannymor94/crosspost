@@ -520,3 +520,52 @@ def test_telegram_retries_truncated_or_malformed_json(monkeypatch, capsys) -> No
         send_telegram_alert(token="SENSITIVE_TOKEN", chat_id="123", state="down")
     assert attempts[0] == 3
     assert "SENSITIVE_TOKEN" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "unsafe_flag",
+    [
+        None,
+        "CROSSPOST_LIVE_PUBLICATION_ENABLED",
+        "SCHEDULER_ENABLED",
+        "HEALTH_CHECK_ENABLED",
+        "CLIENT_INVITATIONS_ENABLED",
+        "CLIENT_API_CONNECTION_ENABLED",
+        "CLIENT_TELEGRAM_CONNECTION_ENABLED",
+    ],
+)
+async def test_closed_pilot_readiness_preserves_production_health(
+    db_factory: async_sessionmaker[AsyncSession], monkeypatch, unsafe_flag
+) -> None:
+    monkeypatch.setenv("CROSSPOST_AUTH_MODE", "production")
+    for flag in (
+        "CROSSPOST_LIVE_PUBLICATION_ENABLED",
+        "SCHEDULER_ENABLED",
+        "HEALTH_CHECK_ENABLED",
+        "CLIENT_INVITATIONS_ENABLED",
+        "CLIENT_API_CONNECTION_ENABLED",
+        "CLIENT_TELEGRAM_CONNECTION_ENABLED",
+    ):
+        monkeypatch.setenv(flag, "false")
+    if unsafe_flag:
+        monkeypatch.setenv(unsafe_flag, "true")
+    app = FastAPI()
+    app.include_router(health.router)
+    app.state.health_factory = db_factory
+    app.state.scheduler_enabled = False
+    app.state.scheduler_task = None
+    app.state.connection_health_enabled = False
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/health/pilot")
+        assert response.status_code == (503 if unsafe_flag else 200)
+        assert response.json() == {
+            "status": "unavailable" if unsafe_flag else "ok",
+            "mode": "closed_pilot",
+        }
+        assert response.headers["Cache-Control"] == "no-store"
+        assert (await client.get("/health")).status_code == 503
+        app.state.health_factory = None
+        assert (await client.get("/health/pilot")).status_code == 503
+        app.state.health_factory = db_factory
+        app.state.connection_health_enabled = True
+        assert (await client.get("/health/pilot")).status_code == 503

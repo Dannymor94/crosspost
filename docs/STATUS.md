@@ -392,3 +392,7 @@ Full-page synthetic authenticated client/admin browser checks cover editor, over
 ## T-511 editor action guidance (draft)
 
 Client starts with text, optional media follows. Both editors explain the next missing prerequisite beside the action; client scheduling also requires a nonempty date before submit. Date mode exposes pressed state. Existing server admission and release guards remain authoritative. Actual-page CI and independent QA pending.
+
+## T-304 closed-pilot readiness (draft)
+
+Separate /health/pilot checks production auth configuration, six explicitly disabled pilot flags, actual startup scheduler/connection-check state and bounded DB read. Existing /health still requires a running scheduler; no publication readiness inferred. Docker smoke exercises both responses; CI/independent QA pending. External monitoring and deployment not activated.
