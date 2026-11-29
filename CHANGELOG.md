@@ -394,3 +394,7 @@
 ## Unreleased — source capability UX
 
 - Match admin editor and import controls to the actual external-source gate, retaining direct uploads and ordinary scheduled edits.
+
+## Unreleased — support and moderation visibility
+
+- Show scheduling zone and pending count in audited client support; preserve partial queue errors, refresh uncertain decisions and avoid false zero counts.

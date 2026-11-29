@@ -4702,61 +4702,83 @@ function ModerationView({ profiles, onApproved, onRejected }) {
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [failedProfiles, setFailedProfiles] = useState([]);
+  const [notice, setNotice] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const profileKey = JSON.stringify(profiles.map(p => [p.id, p.name]));
+  const [loadedKey, setLoadedKey] = useState(null);
+  const busyRef = useRef(false);
 
-  async function load() {
-    setLoading(true);
-    try {
-      const all = await Promise.all(
-        profiles.map(p =>
-          api.get(`/api/profiles/${p.id}/scheduled/pending`)
-            .then(posts => posts.map(post => ({ post, profile: p })))
-            .catch(() => [])
-        )
-      );
-      setItems(all.flat().sort((a, b) => new Date(a.post.scheduled_at) - new Date(b.post.scheduled_at)));
-    } finally { setLoading(false); }
-  }
-
-  useEffect(() => { load(); }, [profiles.length]);
+  function refresh() { setAttempt(x => x + 1); }
+  useEffect(() => {
+    let active = true;
+    setLoading(true); setRejectTarget(null); setLoadedKey(null);
+    Promise.all(profiles.map(async profile => {
+      try {
+        const posts = await api.get(`/api/profiles/${profile.id}/scheduled/pending`);
+        if (!Array.isArray(posts)) throw Error("Invalid pending list");
+        return {items:posts.map(post => ({post,profile})), failed:null};
+      } catch (_) { return {items:[],failed:profile.name}; }
+    })).then(all => {
+      if (!active) return;
+      setItems(all.flatMap(x=>x.items).sort((a,b)=>
+        String(a.post.scheduled_at).localeCompare(String(b.post.scheduled_at))));
+      setFailedProfiles(all.filter(x=>x.failed!==null).map(x=>x.failed));
+      setLoadedKey(profileKey); setLoading(false);
+    });
+    return () => { active = false; };
+  }, [profileKey,attempt]);
 
   async function approve(post, profile) {
-    setBusy(true);
+    if (busyRef.current || loading || loadedKey !== profileKey) return;
+    busyRef.current = true;
+    setBusy(true); setNotice("");
     try {
       await api.post(`/api/profiles/${profile.id}/scheduled/${post.id}/approve`);
       setItems(prev => prev.filter(x => x.post.id !== post.id));
       onApproved?.();
-    } catch (e) { alert("Ошибка: " + (e.message || e)); }
-    finally { setBusy(false); }
+    } catch (_) {
+      setNotice("Одобрение не подтверждено. Очередь обновлена; проверьте состояние.");
+      refresh();
+    }
+    finally { busyRef.current = false; setBusy(false); }
   }
 
   async function confirmReject() {
-    if (!rejectTarget) return;
-    setBusy(true);
+    if (!rejectTarget || busyRef.current || loading || loadedKey !== profileKey) return;
+    busyRef.current = true;
+    setBusy(true); setNotice("");
     try {
       await api.post(`/api/profiles/${rejectTarget.profile.id}/scheduled/${rejectTarget.post.id}/reject`,
         { reason: rejectReason });
       setItems(prev => prev.filter(x => x.post.id !== rejectTarget.post.id));
       setRejectTarget(null);
       onRejected?.();
-    } catch (e) { alert("Ошибка: " + (e.message || e)); }
-    finally { setBusy(false); }
+    } catch (_) {
+      setNotice("Отклонение не подтверждено. Очередь обновлена; проверьте состояние.");
+      refresh();
+    }
+    finally { busyRef.current = false; setBusy(false); }
   }
 
-  if (loading) return h("div", { className: "flex-gap" }, h(Spinner), h("span", { className: "text-3" }, "Загружаю…"));
+  if (loading || loadedKey !== profileKey) return h("div", { className: "flex-gap", role:"status" }, h(Spinner), h("span", { className: "text-3" }, "Загружаю…"));
 
   return h("div", null,
     h("div", { className: "mod-header" },
       h("h2", { style: { fontSize: "18px", fontWeight: 600 } }, "На проверке"),
-      items.length > 0 && h("span", { className: "mod-badge" }, items.length),
+      items.length > 0 && h("span", { className: "mod-badge" }, items.length + (failedProfiles.length ? "+" : "")),
+      h("button",{className:"btn btn-ghost btn-sm",disabled:busy,onClick:refresh},"Обновить очередь"),
     ),
+    notice && h("p",{role:"alert"},notice),
+    failedProfiles.length > 0 && h("p",{role:"alert"},"Не удалось загрузить: "+failedProfiles.join(", ")+". Показана неполная очередь."),
     items.length === 0
-      ? h("p", { className: "text-3" }, "Нет постов, ожидающих одобрения.")
+      ? h("p", { className: "text-3" }, failedProfiles.length ? "В загруженных профилях нет постов. Остальные не проверены." : "Нет постов, ожидающих одобрения.")
       : items.map(({ post, profile }) =>
           h("div", { key: post.id, className: "mod-card" },
             h("div", { className: "mod-card-meta" },
               h("span", null, profile.name),
               h("span", null, window.CrosspostTime.label(post.scheduled_at, window.CrosspostTime.deviceZone())),
-              h("span", null, (post.channels || []).join(", ")),
+              h("span", null, schedChannelsLabel(post.channels)),
             ),
             post.text && h("div", { className: "mod-card-text" }, post.text),
             h("div", { className: "mod-card-actions" },
@@ -4773,7 +4795,7 @@ function ModerationView({ profiles, onApproved, onRejected }) {
       h("div", { className: "form-group" },
         h("label", { className: "form-label" }, "Причина (необязательно)"),
         h("input", { className: "form-input", value: rejectReason,
-          placeholder: "Например: не соответствует теме канала",
+          maxLength: 1000, placeholder: "Например: не соответствует теме канала",
           onInput: e => setRejectReason(e.target.value) }),
       ),
       h("div", { style: { display: "flex", gap: "8px", marginTop: "16px" } },
@@ -4899,7 +4921,7 @@ function App() {
   const [showNewProfile, setShowNewProfile] = useState(false);
   const [showNewClient, setShowNewClient] = useState(false);
   const [loadingProfiles, setLoadingProfiles] = useState(false);
-  const [pendingCount, setPendingCount] = useState(0);
+  const [pendingCount, setPendingCount] = useState(null);
   const [scheduleIntent,setScheduleIntent]=useState(null);
   const [reuseIntent,setReuseIntent]=useState(null);
   const navigation = window.CrosspostWorkspace.useHistory({useRef,useEffect},me?.role==="admin","publish",ADMIN_ROUTES,next=>{setFocusChannel(null);setScheduleIntent(null);setReuseIntent(null);setView(next);});
@@ -4930,15 +4952,21 @@ function App() {
   }, [me]);
 
   useEffect(() => {
-    if (!me || me.role !== "admin" || profiles.length === 0) return;
+    if (!me || me.role !== "admin") return;
     let cancelled = false;
+    let sequence = 0;
+    setPendingCount(null);
     async function fetchCount() {
+      const current = ++sequence;
       try {
         const counts = await Promise.all(
-          profiles.map(p => api.get(`/api/profiles/${p.id}/scheduled/pending`).then(r => r.length).catch(() => 0))
+          profiles.map(p => api.get(`/api/profiles/${p.id}/scheduled/pending`).then(r => {
+            if (!Array.isArray(r)) throw Error("Invalid pending list");
+            return r.length;
+          }))
         );
-        if (!cancelled) setPendingCount(counts.reduce((a, b) => a + b, 0));
-      } catch (_) {}
+        if (!cancelled && current===sequence) setPendingCount(counts.reduce((a, b) => a + b, 0));
+      } catch (_) { if (!cancelled && current===sequence) setPendingCount(null); }
     }
     fetchCount();
     const t = setInterval(fetchCount, 30000);
@@ -4991,8 +5019,8 @@ function App() {
     : view === "moderation"
       ? h(TabBoundary, { key: "moderation" }, h(ModerationView, {
           profiles,
-          onApproved: () => setPendingCount(c => Math.max(0, c - 1)),
-          onRejected: () => setPendingCount(c => Math.max(0, c - 1)),
+          onApproved: () => setPendingCount(c => c===null ? null : Math.max(0, c - 1)),
+          onRejected: () => setPendingCount(c => c===null ? null : Math.max(0, c - 1)),
         }))
     : active
       ? view === "history"

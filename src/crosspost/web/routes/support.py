@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 
 from crosspost.db.models import Connection, Log, Profile, Publication, Role, ScheduledPost, User
 from crosspost.db.settings_repo import ProfileSettingsRepository
 from crosspost.web.deps import AdminUser, SessionDep
+from crosspost.web.session_fence import acquire_admission_fence, admission_identity
 
 router = APIRouter(prefix="/api/users/support", tags=["support"])
 
@@ -34,6 +35,7 @@ class SupportCard(BaseModel):
     accounts: list[AccountSummary]
     connections: list[ConnectionSummary]
     moderation_enabled: bool
+    schedule_zone: str | None
     scheduled_counts: dict[str, int]
     recent_outcomes: list[OutcomeSummary]
 
@@ -46,7 +48,9 @@ async def inspect_profile(
     response.headers["Cache-Control"] = "no-store"
     # Separate from the session used to authenticate the admin. Keep the profile
     # snapshot and audit in one serialized SQLite transaction.
-    await session.execute(text("BEGIN IMMEDIATE"))
+    identity = await admission_identity(session, admin, profile_id)
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
     profile = await session.get(Profile, profile_id)
     if profile is None:
         await session.rollback()
@@ -72,9 +76,9 @@ async def inspect_profile(
         .order_by(Publication.updated_at.desc(), Publication.id.desc())
         .limit(10)
     )
-    moderation = await ProfileSettingsRepository(
-        session, profile_id=profile_id
-    ).get_client_moderation()
+    settings = ProfileSettingsRepository(session, profile_id=profile_id)
+    moderation = await settings.get_client_moderation()
+    zone = await settings.get_schedule_timezone()
     card = SupportCard(
         profile_id=profile.id,
         profile_name=profile.name,
@@ -83,6 +87,7 @@ async def inspect_profile(
             ConnectionSummary(channel=channel, state=str(state)) for channel, state in connections
         ],
         moderation_enabled=moderation,
+        schedule_zone=zone,
         scheduled_counts={str(state): count for state, count in counts},
         recent_outcomes=[
             OutcomeSummary(channel=channel, status=str(state)) for channel, state in outcomes
