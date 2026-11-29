@@ -376,3 +376,7 @@ Both editors read the same no-store server capability; immediate send and manual
 ## T-518 functional checkpoint (draft)
 
 Client editor rejects empty content before admission. Admin outcome labels now distinguish queued/new/attempting, unknown, submitted and actual failure; moderation state is labelled in Russian. See `docs/PILOT_FUNCTIONAL_CHECKPOINT.md` for current implementation vs remaining acceptance. CI and independent QA pending.
+
+## T-501 local frontend assets (draft)
+
+React/ReactDOM 18.3.1, Preact 10.24.3 and HTM 3.1.1 use fixed SHA-512 npm tarball integrity and selected local UMD files with upstream license notices. Preparation runs in CI, Docker build and make run; browser uses only local scripts and system fonts. No runtime registry requests. Actual login pages tested with blocked external network at four widths and two themes in CI; results pending. Local download unavailable in coordinator environment.

@@ -418,3 +418,7 @@
 ## Unreleased — functional checkpoint
 
 - Prevent empty client submission and distinguish unknown, pending, submitted and failed outcomes in admin cards and reports.
+
+## Unreleased — local frontend assets
+
+- Serve integrity-pinned browser libraries from the application and remove external font requests. Prepare assets at build time; add real login-page viewport regression.
