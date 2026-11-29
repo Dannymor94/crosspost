@@ -446,3 +446,7 @@
 ## Unreleased — storage headroom
 
 - Add a read-only runtime/backup filesystem headroom probe for operator monitoring and preflight; report insufficient free bytes or inodes without deleting data.
+
+## Unreleased — verified scheduled backup job
+
+- Add lock-protected online SQLite backup job with disk headroom guard and verified receipt; no automatic deletion or external transfer.

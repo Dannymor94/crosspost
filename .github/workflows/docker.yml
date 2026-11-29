@@ -134,6 +134,9 @@ jobs:
       - name: Verify read-only storage headroom probe
         run: docker compose exec -T app python scripts/storage_headroom.py --min-runtime-bytes 1 --min-backup-bytes 1 --min-inodes 1
 
+      - name: Verify scheduled SQLite backup job
+        run: docker compose exec -T app python scripts/scheduled_backup.py --reserve-bytes 1 --min-inodes 1
+
       - name: Preserve both volumes across recreation
         run: |
           docker compose down

@@ -404,3 +404,7 @@ Compose accepts a release-specific image tag; CI builds, starts and restores the
 ## T-213 storage headroom (draft)
 
 Operator-only read-only filesystem probe for runtime and backup mounts checks available bytes and inodes, returns JSON and distinct exit codes. Defaults 2 GiB and 10,000 inodes are proposed pilot minima, not a capacity estimate. No deletion or public endpoint. Docker smoke uses tiny deterministic thresholds. CI/independent QA pending.
+
+## T-207 verified scheduled backup job (draft)
+
+One-shot SQLite job for explicit external scheduling: private directory, nonblocking per-destination file lock, reserve plus two times database/WAL capacity floor, existing online snapshot and independent verification of generated pair, no rotation, sanitized status. Docker smoke exercises job before quiesced full restore. No timer installed; proposed daily cadence and unencrypted local-only scope documented. CI/independent QA pending.
