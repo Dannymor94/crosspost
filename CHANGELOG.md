@@ -438,3 +438,7 @@
 ## Unreleased — closed-pilot readiness
 
 - Add a distinct fail-closed pilot health endpoint without weakening scheduler readiness or enabling external calls.
+
+## Unreleased — isolated release images
+
+- Configure separate SHA-tagged pilot images and verify container identity; document controlled update and non-destructive rollback boundaries.

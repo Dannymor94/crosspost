@@ -27,7 +27,12 @@ has requested a closed pilot, not live publishing or production data migration.
   change DNS/firewall or use an existing Crosspost runtime volume without explicit
   scope. Confirm the VPS and pilot domain are dedicated or safely isolated.
 - Choose distinct Compose project name `crosspost-pilot` and separate checkout
-  of exact approved SHA; use new named volumes. Restrict ingress before starting
+  of exact approved SHA; use new named volumes. Set
+`CROSSPOST_IMAGE=crosspost:pilot-<full-approved-sha>` in the private deployment
+environment before the build; the local default tag is for development only.
+Verify that the tag is absent before building a new candidate, or that its
+recorded image ID already matches the approved build. Never overwrite an
+existing release tag. Restrict ingress before starting
   publicly bound Caddy. Access by authorized testers only. If ACME cannot work
   with restrictions, use an approved private TLS ingress; do not make a public
   pilot to bypass this gate.
@@ -77,3 +82,38 @@ still required. Explicit owner decision before live sending or switching data.
 ## Source containment
 
 Production API temporarily accepts direct uploads only; remote sheet/image fetching and server-folder imports are disabled, including scheduled-post edits. Plain-text edits remain available. The prior DNS check did not pin the connection and redirect handling could bypass validation. No real or legacy queued content in the pilot. Restoring remote import requires a separate SSRF-safe transport, tenant-scoped file roots and independent tests. Do not bypass with development auth mode.
+
+## Gate E — controlled update and rollback of the closed pilot
+
+No unattended upgrades or automatic rollback. This runbook is for the isolated
+pilot only, not a live publication worker or production database.
+
+Before an update:
+
+1. Verify exact approved candidate SHA and matching CI/QA; keep the prior clean
+   checkout, private configuration and image ID. Do not copy secret values into
+   the evidence report. Inspect both runtime and backup volume free space and
+   host inodes; refuse an update without sufficient operator-confirmed headroom.
+2. Confirm restricted ingress and all six pilot flags are still false. Stop app
+   writes and verify the app container is stopped. Keep the existing volumes,
+   and take a verified quiesced full recovery bundle using the existing recovery
+   script in a network-isolated container with the previous image and authorized
+   VAULT_KEY. Record only the private bundle reference and verification result.
+3. Build the candidate under its own SHA-specific image tag from the new clean
+   checkout. Do not prune or overwrite the old image, volumes or checkout.
+   Check the resulting image ID. Use the same Compose project and approved
+   volume mapping; do not allow accidental creation of an unrelated project.
+4. Start without rebuilding (`up -d --no-build`), confirm the running image
+   ID matches the new recorded image, check trusted TLS and /health/pilot,
+   authenticated synthetic workflows and persistence. /health remains 503.
+   If a check fails, stop app, preserve both images and all data, and investigate.
+
+Rollback requires a stopped application and an explicit schema-compatibility
+decision. A previous image alone is not a database rollback: restore the verified
+pre-update recovery bundle into NEW staging paths/volumes and test the previous
+image against that restored copy in a separate no-egress environment before
+switching. Keep the failed upgraded state intact. Never downgrade a migrated
+database in place, run simultaneous workers on the same runtime, remove volumes,
+or enable sending as part of rollback. No live publication rollback is
+authorized by this procedure. Record elapsed backup/restore and verification
+times; production RPO/RTO and encrypted offsite custody remain Gate D.

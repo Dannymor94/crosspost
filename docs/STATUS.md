@@ -396,3 +396,7 @@ Client starts with text, optional media follows. Both editors explain the next m
 ## T-304 closed-pilot readiness (draft)
 
 Separate /health/pilot checks production auth configuration, six explicitly disabled pilot flags, actual startup scheduler/connection-check state and bounded DB read. Existing /health still requires a running scheduler; no publication readiness inferred. Docker smoke exercises both responses; CI/independent QA pending. External monitoring and deployment not activated.
+
+## T-301 release image isolation (draft)
+
+Compose accepts a release-specific image tag; CI builds, starts and restores the exact CI SHA tag and checks image ID. Closed-pilot runbook records the prior image, quiesced verified backup, unique candidate tag and staged schema-aware rollback. No automated destructive rollback, actual VPS update, external custody or deployment. CI and independent QA pending.
