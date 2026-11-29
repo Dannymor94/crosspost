@@ -110,7 +110,15 @@ def test_authenticated_workspace_viewports(role):
                     expect(page.locator("html")).to_have_attribute("data-theme", theme)
                     for width in (360, 390, 768, 1440):
                         page.set_viewport_size({"width": width, "height": 900})
-                        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                        layout = page.evaluate(
+                            """() => ({
+                              width: innerWidth, actual: document.documentElement.scrollWidth,
+                              overflowing: [...document.querySelectorAll("body *")]
+                                .filter(el => el.getBoundingClientRect().right > innerWidth + 1)
+                                .slice(0, 10).map(el => el.tagName + "." + el.className)
+                            })"""
+                        )
+                        assert layout["actual"] <= layout["width"], (role, theme, width, layout)
                         nav = page.locator("nav:visible")
                         expect(nav).to_have_count(1)
                         assert all(
