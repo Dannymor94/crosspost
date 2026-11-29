@@ -432,3 +432,7 @@ Explicit preview mapping persistence and import settings PUT now check actor/pro
 ## T-410 safe media responses (draft)
 
 Coordinator review identified active MIME types served on the application origin and unconstrained diagnostic screenshot path. Both media response routes now use an explicit passive MIME allowlist; other types download as octet-stream, with no-store/nosniff/sandbox headers. Admin screenshot reads resolve inside configured screenshot root and require PNG suffix. Tests cover HTML/SVG/XML/PDF, escape and symlink; CI and independent QA pending. This does not certify file contents, add antivirus, change upload eligibility or delete media.
+
+## T-410 import resource bounds (draft)
+
+Bound public Caddy request body to 550 MiB, local table read to 5 MiB, physical table rows to 2000 plus header and columns to 128, XLSX member count to 256 and declared expansion to 32 MiB. Production bulk imports allow 200 uploads and 512 MiB estimated staged copies (including repeated source files). Invalid XLSX returns controlled table error. These are proposed pilot limits, not disk reservations or global quotas; direct loopback ingress, concurrent requests, media metadata, zip parser worst-case and real host headroom require review. No media deletion. CI/independent QA pending.

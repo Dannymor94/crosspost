@@ -1000,3 +1000,14 @@ async def test_import_mapping_writes_respect_admission_fence(client, factory, mo
         settings = ProfileSettingsRepository(s, profile_id=pid)
         assert await settings.get_column_mapping() == {}
         assert await settings.get_media_folder() == ""
+
+
+async def test_import_preview_rejects_oversize_table(client, factory, monkeypatch):
+    pid = await _make_profile_with_live(factory, [], name="table-limit")
+    monkeypatch.setattr(import_plan, "TABLE_MAX_BYTES", 32)
+    response = await client.post(
+        f"/api/profiles/{pid}/import/preview",
+        files=[("table", ("plan.csv", b"x" * 33, "text/csv"))],
+        data={"filenames": "[]"},
+    )
+    assert response.status_code == 413
