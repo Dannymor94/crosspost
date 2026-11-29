@@ -173,3 +173,14 @@ def test_path_swap_breaks_signature(client, media_dir):
     forged = (new_b64 + b"." + parts[1]).decode()
     r = client.get(f"/public-media/{forged}")
     assert r.status_code == 404
+
+
+@pytest.mark.parametrize("filename", ["active.html", "active.svg", "active.xml", "active.pdf"])
+def test_public_media_active_formats_are_download_only(client, media_dir, filename):
+    (media_dir / filename).write_bytes(b"<script>/* synthetic */</script>")
+    response = client.get(f"/public-media/{_sign(filename)}")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/octet-stream"
+    assert response.headers["content-disposition"].startswith("attachment")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cache-control"] == "private, no-store"
