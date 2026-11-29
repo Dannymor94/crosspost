@@ -34,6 +34,7 @@ from crosspost.db.vault import get_vault
 from crosspost.orchestrator.publish_service import selections_from_stored
 from crosspost.orchestrator.task import new_publication_id
 from crosspost.scheduler.import_plan import (
+    TABLE_MAX_BYTES,
     ImportReport,
     PlanImportError,
     ResolvedRow,
@@ -173,8 +174,11 @@ async def _load_table_bytes(table: UploadFile | None, sheet_url: str | None) -> 
         except RemoteTableError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return data, "plan.csv"
-    if has_file:
-        return await table.read(), (table.filename or "plan.csv")  # type: ignore[union-attr]
+    if has_file and table is not None:
+        data = await table.read(TABLE_MAX_BYTES + 1)
+        if len(data) > TABLE_MAX_BYTES:
+            raise HTTPException(413, "Размер таблицы превышает 5 МиБ.")
+        return data, table.filename or "plan.csv"
     raise HTTPException(status_code=422, detail="Приложите таблицу или дайте ссылку на неё.")
 
 
@@ -478,6 +482,8 @@ async def import_commit(
     # Индекс загруженных файлов: lower(basename) → UploadFile
     real_media = [f for f in (media or []) if getattr(f, "filename", None)]
     available_names = [f.filename for f in real_media if f.filename]  # имена для build_plan
+    if protected and len(real_media) > 200:
+        raise HTTPException(413, "За один импорт можно загрузить не более 200 файлов.")
     media_by_basename: dict[str, UploadFile] = {}
     for f in real_media:
         media_by_basename.setdefault(_basename_lower(f.filename or ""), f)
@@ -501,6 +507,19 @@ async def import_commit(
             check_content_sources(
                 "", row.article_text or (row.text if content_type == "article" else "")
             )
+    if protected:
+        # Count actual copies, not unique uploads: the same file may appear in many rows.
+        staged_bytes = 0
+        for row in report.resolved:
+            if row.media_source == "upload":
+                upload = media_by_basename.get(_basename_lower(row.file))
+                if upload is not None:
+                    if upload.size is None or upload.size < 0:
+                        raise HTTPException(422, "Не удалось определить размер файла.")
+                    staged_bytes += upload.size
+                    if staged_bytes > 512 * 1024 * 1024:
+                        raise HTTPException(413, "Объём медиа одного импорта превышает 512 МиБ.")
+
     # The protected key depends on exact submitted data and profile incarnation,
     # not a browser session or mutable stored defaults. Re-login cannot re-admit it.
     operation_key = None

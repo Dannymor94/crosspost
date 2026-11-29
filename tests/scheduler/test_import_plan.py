@@ -592,3 +592,32 @@ def test_build_plan_no_article_defaults_empty():
     rule = ScheduleRule(start_date=date(2026, 9, 1), times=(time(9, 0),))
     report = build_plan([row], ["1.jpg"], rule)
     assert report.resolved[0].article_text == ""
+
+
+@pytest.mark.parametrize("filename", ["plan.csv", "plan.xlsx"])
+def test_table_physical_rows_and_columns_are_bounded(filename, monkeypatch):
+    from crosspost.scheduler import import_plan
+
+    monkeypatch.setattr(import_plan, "TABLE_MAX_ROWS", 2)
+    monkeypatch.setattr(import_plan, "TABLE_MAX_COLUMNS", 2)
+    for rows in [
+        [["file", "text"], ["a", "A"], ["b", "B"]],
+        [["file", "text", "extra"], ["a", "A", "B"]],
+    ]:
+        data = (
+            _xlsx(rows)
+            if filename.endswith("xlsx")
+            else _csv("\n".join(",".join(row) for row in rows))
+        )
+        with pytest.raises(PlanImportError, match="лимит строк"):
+            parse_table(data, filename)
+
+
+def test_xlsx_expansion_limit_and_invalid_archive(monkeypatch):
+    from crosspost.scheduler import import_plan
+
+    monkeypatch.setattr(import_plan, "_XLSX_MAX_UNCOMPRESSED_BYTES", 100)
+    with pytest.raises(PlanImportError, match="Распакованная"):
+        parse_table(_xlsx([["file", "text"], ["a", "A"]]), "plan.xlsx")
+    with pytest.raises(PlanImportError, match="Некорректный"):
+        parse_table(b"not a workbook", "plan.xlsx")

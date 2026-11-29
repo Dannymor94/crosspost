@@ -23,5 +23,9 @@
 }
 
 https://{$CROSSPOST_DOMAIN} {
+    # Bound total uploaded bytes at public ingress (including multipart overhead).
+    request_body {
+        max_size 576716800
+    }
     reverse_proxy app:8001
 }

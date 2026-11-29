@@ -474,3 +474,7 @@
 ## Unreleased — safe media responses
 
 - Serve only passive media types inline; force active/unknown types to download and confine admin diagnostic PNGs to the screenshot root.
+
+## Unreleased — import resource limits
+
+- Bound table reads, table rows/columns, XLSX expansion, production bulk staged media copies, and public ingress request size.

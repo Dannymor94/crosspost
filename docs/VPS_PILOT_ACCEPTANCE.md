@@ -192,3 +192,16 @@ admission before deployment. This is not a permanent import policy.
 ### Alternative to bulk-import restriction (proposed successor)
 
 Protected atomic local import is implemented in the successor candidate. Same exact table bytes/name, ordered media and request parameters are blocked per profile incarnation, including after logout or cancellation; intentionally different input is a separate operation. No semantic duplicate detection or recovery receipt API. Review the calendar before changing a plan after an uncertain response. Production requires configured explicit timezone; external sources remain disabled. Development remote inputs are not covered by the exact replay marker. Database transaction excludes file preparation; orphan staging is possible and must not be automatically removed. This supersedes the restriction only after independent acceptance and owner approval; resource limits and import preview/settings mutation fencing remain separate checks.
+
+### Proposed pilot request/import budgets
+
+Caddy public ingress body limit is 550 MiB including multipart overhead.
+Local import tables: 5 MiB, 2000 physical data rows plus header, 128 columns;
+XLSX archive: at most 256 entries and 32 MiB declared expanded data.
+Production bulk commit: at most 200 uploaded files, 512 MiB estimated staged
+copies (same upload counted for each referenced row). Exceeding these limits
+requires smaller batches; do not bypass by exposing the loopback app port.
+These are per-request bounds, not per-tenant quotas, disk reservations,
+concurrency guarantees or full hostile-file sanitization. Review temporary
+multipart storage and host headroom before opening ingress. No automatic
+cleanup or deployment is introduced.

@@ -81,3 +81,9 @@ def test_release_image_can_be_isolated_and_smoke_restores_same_image() -> None:
     assert '"CROSSPOST_IMAGE": "crosspost:ci-" + os.environ["GITHUB_SHA"]' in workflow
     assert "docker image inspect --format" in workflow
     assert '--entrypoint /app/.venv/bin/python "$CROSSPOST_IMAGE"' in workflow
+
+
+def test_public_ingress_has_aggregate_body_limit() -> None:
+    caddy = (ROOT / "deploy/Caddyfile").read_text()
+    assert "request_body {" in caddy
+    assert "max_size 576716800" in caddy
