@@ -410,3 +410,7 @@
 ## Unreleased — diagnostics state
 
 - Fence admin diagnostic filter requests, distinguish loading from empty, serialize paging and use explicit refresh instead of potentially incomplete incremental polling.
+
+## Unreleased — live publication capability UX
+
+- Match both editors and immediate retry controls to the live-publication gate; keep draft and schedule workflows available when closed.

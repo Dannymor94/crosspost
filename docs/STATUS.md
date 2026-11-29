@@ -368,3 +368,7 @@ Admin and client home now share a scoped recent-publication attention panel, exp
 ## T-402 diagnostics console state (draft)
 
 Admin log console explicitly distinguishes loading, errors and empty results; scope/attempt fences reject late filter responses, pagination serializes and deduplicates rows. Replace unreliable incremental polling (which could skip bursts larger than a page) with explicit refresh to first page. Global summary labelled separately from filtered log list. No backend/log retention changes. CI/actual-form QA pending.
+
+## T-511 live publication capability UX (draft)
+
+Both editors read the same no-store server capability; immediate send and manual retry/send-now are unavailable when release gate is closed or config unavailable. Direct scheduling/drafts remain available; client schedule receipts no longer promise delivery. No release flag or server mutation changed. CI/actual-page acceptance pending.

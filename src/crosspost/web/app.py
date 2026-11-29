@@ -191,7 +191,10 @@ def create_app() -> FastAPI:
         @app.get("/editor/config", include_in_schema=False)
         async def editor_config() -> JSONResponse:
             return JSONResponse(
-                {"external_sources": external_sources_allowed()},
+                {
+                    "external_sources": external_sources_allowed(),
+                    "live_publication": live_publication_enabled(),
+                },
                 headers={"Cache-Control": "no-store"},
             )
 
