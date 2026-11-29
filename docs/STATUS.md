@@ -364,3 +364,7 @@ New moderation rejection stores an explicit non-null reason marker even if the o
 ## T-402 shared attention center (draft)
 
 Admin and client home now share a scoped recent-publication attention panel, explicit refresh, expandable warning list, moderation reason and links to history/owner diagnostics. Read-only projection of last 20 saved history entries, not persistent unread state or external delivery. No new mutation or notification transport. CI and actual-page acceptance pending.
+
+## T-402 diagnostics console state (draft)
+
+Admin log console explicitly distinguishes loading, errors and empty results; scope/attempt fences reject late filter responses, pagination serializes and deduplicates rows. Replace unreliable incremental polling (which could skip bursts larger than a page) with explicit refresh to first page. Global summary labelled separately from filtered log list. No backend/log retention changes. CI/actual-form QA pending.

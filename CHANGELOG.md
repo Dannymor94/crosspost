@@ -406,3 +406,7 @@
 ## Unreleased — shared attention center
 
 - Share recent publication warnings across both roles with refresh, expansion and history navigation; show moderation reasons without automatic resend.
+
+## Unreleased — diagnostics state
+
+- Fence admin diagnostic filter requests, distinguish loading from empty, serialize paging and use explicit refresh instead of potentially incomplete incremental polling.

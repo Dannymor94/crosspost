@@ -2596,6 +2596,14 @@ function ErrorConsole({ profiles, onGoToProfile }) {
   const [channel, setChannel] = useState("");
   const [level, setLevel] = useState("");
   const [period, setPeriod] = useState("7d");
+  const [loadedKey,setLoadedKey]=useState(null);
+  const [busy,setBusy]=useState(true);
+  const [attempt,setAttempt]=useState(0);
+  const flight=useRef(0);
+  const scopeKey=JSON.stringify([onlyProblems,profileId,channel,level,period,attempt]);
+  const scopeRef=useRef(scopeKey); scopeRef.current=scopeKey;
+  const moreBusy=useRef(false);
+  const ready=loadedKey===scopeKey;
 
   // Строка query из активных фильтров (без курсора). from_time считается по пресету.
   const filterQS = useCallback((extra = {}) => {
@@ -2610,60 +2618,51 @@ function ErrorConsole({ profiles, onGoToProfile }) {
     return p.toString();
   }, [onlyProblems, profileId, channel, level, period]);
 
-  const load = useCallback(async () => {
-    setErr(null);
-    try {
-      const [feed, sum] = await Promise.all([
-        api.get(`/api/admin/logs?${filterQS({ limit: LOG_PAGE })}`),
-        api.get(`/api/admin/logs/summary${periodFrom(period) ? `?from_time=${encodeURIComponent(periodFrom(period))}` : ""}`),
-      ]);
-      setRows(feed);
-      setMore(feed.length === LOG_PAGE);
-      setSummary(sum);
-    } catch (ex) { setErr(ex.message); }
-  }, [filterQS, period]);
+  useEffect(() => {
+    const current=++flight.current;
+    const valid=()=>flight.current===current&&scopeRef.current===scopeKey;
+    setBusy(true);setErr(null);setLoadedKey(null);setRows([]);setSummary(null);setMore(false);
+    moreBusy.current=false;
+    const from=periodFrom(period);
+    Promise.all([
+      api.get(`/api/admin/logs?${filterQS({ limit: LOG_PAGE })}`),
+      api.get(`/api/admin/logs/summary${from ? `?from_time=${encodeURIComponent(from)}` : ""}`),
+    ]).then(([feed,sum])=>{
+      if(!valid())return;
+      if(!Array.isArray(feed)||!Array.isArray(sum?.channels)||!Number.isInteger(sum?.clients_with_problems))
+        throw Error("Некорректный ответ диагностики");
+      setRows(feed);setMore(feed.length===LOG_PAGE);setSummary(sum);
+      setLoadedKey(scopeKey);
+    }).catch(()=>{
+      if(valid()){setErr("Не удалось загрузить диагностику. Повторите обновление.");setLoadedKey(scopeKey);}
+    }).finally(()=>{if(valid())setBusy(false);});
+    return ()=>{++flight.current;};
+  },[scopeKey,filterQS,period]);
 
-  // Инкремент: тянем только записи новее самого свежего курсора (since).
-  const loadDelta = useCallback(async () => {
-    if (rows.length === 0) return load();
-    try {
-      const fresh = await api.get(`/api/admin/logs?${filterQS({ since: rows[0].cursor, limit: LOG_PAGE })}`);
-      if (fresh.length) {
-        setRows(prev => [...fresh, ...prev]);
-        api.get(`/api/admin/logs/summary${periodFrom(period) ? `?from_time=${encodeURIComponent(periodFrom(period))}` : ""}`).then(setSummary).catch(() => {});
-      }
-    } catch (_) {}
-  }, [filterQS, period, rows, load]);
+  function refresh(){setAttempt(x=>x+1);}
 
   async function loadMore() {
+    if(!ready||busy||moreBusy.current||!rows.length)return;
+    const current=flight.current;
+    const valid=()=>flight.current===current&&scopeRef.current===scopeKey;
+    moreBusy.current=true;setBusy(true);setErr(null);
     try {
-      const older = await api.get(`/api/admin/logs?${filterQS({ before: rows[rows.length-1].cursor, limit: LOG_PAGE })}`);
-      setRows(prev => [...prev, ...older]);
-      setMore(older.length === LOG_PAGE);
-    } catch (ex) { setErr(ex.message); }
+      const older=await api.get(`/api/admin/logs?${filterQS({before:rows[rows.length-1].cursor,limit:LOG_PAGE})}`);
+      if(!valid())return;
+      if(!Array.isArray(older))throw Error("Invalid page");
+      setRows(prev=>{const ids=new Set(prev.map(r=>r.id));return [...prev,...older.filter(r=>!ids.has(r.id))];});
+      setMore(older.length===LOG_PAGE);
+    }catch(_){if(valid())setErr("Не удалось загрузить следующую страницу.");}
+    finally{if(valid()){moreBusy.current=false;setBusy(false);}}
   }
-
-  // Перезагрузка при смене фильтров.
-  useEffect(() => { load(); }, [load]);
-
-  // Поллинг только при видимой вкладке (Page Visibility): инкремент каждые 15 сек.
-  useEffect(() => {
-    let timer = null;
-    const start = () => { if (!timer) timer = setInterval(loadDelta, 15000); };
-    const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
-    const onVis = () => {
-      if (document.visibilityState === "visible") { loadDelta(); start(); } else stop();
-    };
-    document.addEventListener("visibilitychange", onVis);
-    if (document.visibilityState === "visible") start();
-    return () => { document.removeEventListener("visibilitychange", onVis); stop(); };
-  }, [loadDelta]);
 
   return h("div", null,
     h("h1", { className: "page-title" }, "Консоль ошибок"),
     h("p", { className: "page-subtitle" }, "ПРОБЛЕМЫ ПО ВСЕМ КЛИЕНТАМ"),
+    h("button",{className:"btn btn-ghost btn-sm",onClick:refresh},"Обновить диагностику"),
+    h("p",{className:"form-hint"},"Сводка по всем клиентам за выбранный период. Журнал ниже учитывает фильтры. Обновление возвращает к первой странице."),
 
-    summary && h("div", { className: "console-summary" },
+    ready && summary && h("div", { className: "console-summary" },
       h("div", { className: "console-stat" },
         h("span", { className: "console-stat-num" }, summary.clients_with_problems),
         h("span", { className: "console-stat-label" }, "клиентов с проблемами"),
@@ -2700,8 +2699,9 @@ function ErrorConsole({ profiles, onGoToProfile }) {
       ),
     ),
 
-    err && h(Alert, { type: "error" }, err),
-    rows.length === 0 && !err
+    !ready ? h("p",{role:"status"},"Загружаем диагностику…") : null,
+    ready && err && h(Alert, { type: "error" }, err),
+    !ready ? null : rows.length === 0 && !err && !busy
       ? h("div", { className: "empty-state" },
           h("span", { className: "empty-icon" }, "✓"),
           h("h2", { className: "empty-title" }, "Проблем не найдено"),
@@ -2709,8 +2709,8 @@ function ErrorConsole({ profiles, onGoToProfile }) {
       : h("div", { className: "log-rows" },
           rows.map(row => h(LogRow, { key: row.id, row, onGoToProfile })),
         ),
-    more && h("div", { className: "report-more" },
-      h("button", { className: "btn btn-ghost btn-sm", onClick: loadMore }, "Показать ещё"),
+    ready && more && h("div", { className: "report-more" },
+      h("button", { className: "btn btn-ghost btn-sm", disabled:busy, onClick: loadMore }, busy?"Загружаем…":"Показать ещё"),
     ),
   );
 }
