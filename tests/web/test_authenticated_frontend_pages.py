@@ -43,6 +43,7 @@ def test_authenticated_workspace_viewports(role):
             ]
             responses = {
                 "/api/auth/me": {"id": 1, "login": LONG_NAME, "role": role, "profile_id": 1},
+                "/api/auth/csrf": {"enabled": True, "token": "c" * 64},
                 "/api/profiles": [{"id": 1, "name": LONG_NAME}],
                 "/api/settings/browser": {"headless": True},
                 "/pwa/config": {"enabled": False},
@@ -81,6 +82,10 @@ def test_authenticated_workspace_viewports(role):
                 elif request.method == "GET" and url.path in responses:
                     route.fulfill(json=responses[url.path])
                 elif request.method == "PUT" and url.path.endswith("/editor-draft"):
+                    if request.headers.get("x-csrf-token") != "c" * 64:
+                        unexpected.append("Missing synthetic CSRF proof")
+                        route.fulfill(status=403, json={"detail": "CSRF proof required"})
+                        return
                     body = request.post_data_json
                     route.fulfill(
                         json={
@@ -116,6 +121,10 @@ def test_authenticated_workspace_viewports(role):
                         )
 
             check_layout()
+            if role == "client":
+                # Disabling immediate sends changes the hydrated mode to later.
+                # Wait for the real autosave instead of bypassing the leave guard.
+                expect(page.get_by_text("Черновик сохранён", exact=True)).to_be_visible()
             nav = page.locator("nav:visible")
             nav.get_by_role("button", name="Главная" if role == "client" else "Обзор").click()
             expect(page.get_by_role("heading", name="Активное расписание")).to_be_visible()
