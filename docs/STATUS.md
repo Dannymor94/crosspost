@@ -412,3 +412,7 @@ One-shot SQLite job for explicit external scheduling: private directory, nonbloc
 ## T-207 backup freshness check (draft)
 
 Operator-only read-only freshness mode verifies newest timestamp-named SQLite snapshot under shared nonblocking scheduled-job lock, uses authenticated timestamp, fails on corruption/future date, and distinguishes missing/stale from fresh. Proposed maximum age 36h for daily backups. Does not verify older archives, reserve space, or install a timer. CI/independent QA pending.
+
+## T-304 closed-pilot external monitor (draft)
+
+Explicit monitor mode selects /health/pilot and its distinct JSON contract, separates durable pilot transition state from publication monitor, and sends mode-specific alerts without claiming publication readiness. Existing publication mode remains default. No bot credentials, host access, installation, or delivery drill. CI/independent QA pending.
