@@ -195,6 +195,7 @@ def create_app() -> FastAPI:
             return JSONResponse(
                 {
                     "external_sources": external_sources_allowed(),
+                    "bulk_import": import_plan.bulk_import_allowed(),
                     "live_publication": live_publication_enabled(),
                 },
                 headers={"Cache-Control": "no-store"},

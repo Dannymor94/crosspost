@@ -10,11 +10,11 @@
         .then(data=>{
           if(typeof data?.live_publication!=="boolean"||typeof data?.external_sources!=="boolean")
             throw Error("Invalid config");
-          if(!controller.signal.aborted)setValue({attempt,kind:"ready",live:data.live_publication,externalSources:data.external_sources});
-        }).catch(()=>{if(!controller.signal.aborted)setValue({attempt,kind:"error",live:false,externalSources:false});});
+          if(!controller.signal.aborted)setValue({attempt,kind:"ready",live:data.live_publication,externalSources:data.external_sources,bulkImport:data.bulk_import===true});
+        }).catch(()=>{if(!controller.signal.aborted)setValue({attempt,kind:"error",live:false,externalSources:false,bulkImport:false});});
       return ()=>controller.abort();
     },[attempt]);
-    return {...(value?.attempt===attempt?value:{kind:"loading",live:false,externalSources:false}),reload:()=>setAttempt(x=>x+1)};
+    return {...(value?.attempt===attempt?value:{kind:"loading",live:false,externalSources:false,bulkImport:false}),reload:()=>setAttempt(x=>x+1)};
   }
   window.CrosspostEditorPolicy=Object.freeze({usePolicy});
 })();

@@ -416,3 +416,7 @@ Operator-only read-only freshness mode verifies newest timestamp-named SQLite sn
 ## T-304 closed-pilot external monitor (draft)
 
 Explicit monitor mode selects /health/pilot and its distinct JSON contract, separates durable pilot transition state from publication monitor, and sends mode-specific alerts without claiming publication readiness. Existing publication mode remains default. No bot credentials, host access, installation, or delivery drill. CI/independent QA pending.
+
+## T-410 bulk import pilot boundary (proposed draft)
+
+Coordinator review found per-row commits and no durable batch admission key. Lost responses or replay can duplicate scheduled rows, and revocation may race writes. Proposed production containment denies bulk commit before its handler, exposes a separate fail-closed UI capability, retains direct-file preview and single-post scheduling. Development import remains unchanged. Scope restriction requires owner decision; does not implement atomic replay-safe bulk import. CI and independent QA pending.

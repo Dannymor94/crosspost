@@ -909,3 +909,28 @@ async def test_commit_skips_rows_when_channel_requires_video(client, factory):
     async with factory() as s:
         posts = await PublicationRepository(s, profile_id=pid).list_scheduled()
     assert posts == []
+
+
+async def test_production_bulk_import_gate_prevents_any_commit(client, factory, monkeypatch):
+    from crosspost.db.models import Role
+    from crosspost.db.user_repo import UserRepository
+
+    pid = await _make_profile_with_live(factory, ["telegram"], name="pilot")
+    # Use a persisted client so production admin MFA is not bypassed in the fixture.
+    from crosspost.auth.sessions import sign_session
+
+    async with factory() as s:
+        user = await UserRepository(s).create_user(
+            "pilot-client", "client-password", role=Role.CLIENT, profile_id=pid
+        )
+        user_id = user.id
+    client.cookies.set("session", sign_session(user_id))
+    monkeypatch.setenv("CROSSPOST_AUTH_MODE", "production")
+    files = [("table", ("plan.csv", _csv("файл,текст\n01.jpg,Пост 1\n"), "text/csv"))]
+    data = {"channels": json.dumps(["telegram"]), "start_date": "2099-01-01", "times_csv": "10:00"}
+    for _ in range(2):
+        response = await client.post(f"/api/profiles/{pid}/import/commit", files=files, data=data)
+        assert response.status_code == 503
+        assert "Массовое планирование" in response.json()["detail"]
+    async with factory() as s:
+        assert await PublicationRepository(s, profile_id=pid).list_scheduled() == []

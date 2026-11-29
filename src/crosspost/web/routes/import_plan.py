@@ -45,6 +45,7 @@ from crosspost.scheduler.media_sources import MediaSourceError, fetch_media
 from crosspost.scheduler.remote_table import RemoteTableError, fetch_sheet_csv
 from crosspost.scheduler.schedule_time import wall_candidates
 from crosspost.web import media as media_store
+from crosspost.web.auth_guard import production_mode
 from crosspost.web.deps import CurrentUser, SessionDep, require_profile_access
 from crosspost.web.moderation import require_unmoderated_action
 from crosspost.web.source_gate import (
@@ -393,7 +394,21 @@ async def import_preview(
     return _to_preview(report, zone)
 
 
-@router.post("/api/profiles/{profile_id}/import/commit", response_model=CommitOut)
+def bulk_import_allowed() -> bool:
+    # Batch admission, atomic row persistence and replay safety are not yet reviewed.
+    return not production_mode()
+
+
+def require_bulk_import() -> None:
+    if not bulk_import_allowed():
+        raise HTTPException(503, "Массовое планирование отключено. Используйте редактор поста.")
+
+
+@router.post(
+    "/api/profiles/{profile_id}/import/commit",
+    response_model=CommitOut,
+    dependencies=[Depends(require_bulk_import)],
+)
 async def import_commit(
     profile_id: int,
     session: SessionDep,
