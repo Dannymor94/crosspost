@@ -462,3 +462,7 @@
 ## Unreleased — proposed bulk import containment
 
 - Disable bulk scheduling in production until atomic admission and replay-safe batch creation are implemented and reviewed; preserve preview and individual scheduling.
+
+## Unreleased — atomic bulk planning proposal
+
+- Stage local import media before the session fence and commit schedule rows, mapping and durable exact-replay marker atomically. Reject repeated production input; preserve source containment.

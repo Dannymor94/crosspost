@@ -41,10 +41,12 @@ class ChannelTargetRepository:
 
     # ── Чтение ────────────────────────────────────────────────────────────────
 
-    async def list_targets(self, channel: str) -> list[ChannelTarget]:
+    async def list_targets(
+        self, channel: str, *, seed_legacy: bool = True
+    ) -> list[ChannelTarget]:
         """Цели канала по порядку создания. Пусто → пытаемся засидить из legacy."""
         rows = await self._query(channel)
-        if not rows:
+        if not rows and seed_legacy:
             await self._seed_legacy(channel)
             rows = await self._query(channel)
         return rows

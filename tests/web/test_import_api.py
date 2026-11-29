@@ -911,26 +911,56 @@ async def test_commit_skips_rows_when_channel_requires_video(client, factory):
     assert posts == []
 
 
-async def test_production_bulk_import_gate_prevents_any_commit(client, factory, monkeypatch):
+async def test_production_bulk_import_atomic_and_replay_safe(client, factory, monkeypatch):
+    from crosspost.auth.sessions import sign_session
     from crosspost.db.models import Role
+    from crosspost.db.settings_repo import ProfileSettingsRepository
+    from crosspost.db.target_repo import ChannelTargetRepository
     from crosspost.db.user_repo import UserRepository
 
     pid = await _make_profile_with_live(factory, ["telegram"], name="pilot")
-    # Use a persisted client so production admin MFA is not bypassed in the fixture.
-    from crosspost.auth.sessions import sign_session
-
     async with factory() as s:
         user = await UserRepository(s).create_user(
             "pilot-client", "client-password", role=Role.CLIENT, profile_id=pid
         )
         user_id = user.id
+        target = await ChannelTargetRepository(
+            s, vault=get_vault(), profile_id=pid
+        ).add_target("telegram", "test", "@synthetic")
+        target_id = str(target.id)
+        await ProfileSettingsRepository(s, profile_id=pid).set_schedule_timezone("UTC")
     client.cookies.set("session", sign_session(user_id))
     monkeypatch.setenv("CROSSPOST_AUTH_MODE", "production")
-    files = [("table", ("plan.csv", _csv("файл,текст\n01.jpg,Пост 1\n"), "text/csv"))]
-    data = {"channels": json.dumps(["telegram"]), "start_date": "2099-01-01", "times_csv": "10:00"}
-    for _ in range(2):
-        response = await client.post(f"/api/profiles/{pid}/import/commit", files=files, data=data)
-        assert response.status_code == 503
-        assert "Массовое планирование" in response.json()["detail"]
+    files = [
+        ("table", ("plan.csv", _csv("файл,текст\n01.jpg,Пост 1\n02.jpg,Пост 2\n"), "text/csv"))
+    ]
+    data = {
+        "channels": json.dumps([{"channel": "telegram", "target_id": target_id}]),
+        "start_date": "2099-01-01",
+        "times_csv": "10:00",
+        "schedule_zone": "UTC",
+    }
+    # Crash during the second database row: the entire batch and reservation roll back.
+    original = PublicationRepository.create_scheduled
+    calls = 0
+
+    async def fail_second(self, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("synthetic transaction interruption")
+        return await original(self, **kwargs)
+
+    monkeypatch.setattr(PublicationRepository, "create_scheduled", fail_second)
+    with pytest.raises(RuntimeError, match="synthetic transaction interruption"):
+        await client.post(f"/api/profiles/{pid}/import/commit", files=files, data=data)
     async with factory() as s:
         assert await PublicationRepository(s, profile_id=pid).list_scheduled() == []
+    monkeypatch.setattr(PublicationRepository, "create_scheduled", original)
+    response = await client.post(f"/api/profiles/{pid}/import/commit", files=files, data=data)
+    assert response.status_code == 200, response.text
+    assert response.json()["created"] == 2
+    replay = await client.post(f"/api/profiles/{pid}/import/commit", files=files, data=data)
+    assert replay.status_code == 409
+    async with factory() as s:
+        assert len(await PublicationRepository(s, profile_id=pid).list_scheduled()) == 2

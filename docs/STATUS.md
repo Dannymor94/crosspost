@@ -420,3 +420,7 @@ Explicit monitor mode selects /health/pilot and its distinct JSON contract, sepa
 ## T-410 bulk import pilot boundary (proposed draft)
 
 Coordinator review found per-row commits and no durable batch admission key. Lost responses or replay can duplicate scheduled rows, and revocation may race writes. Proposed production containment denies bulk commit before its handler, exposes a separate fail-closed UI capability, retains direct-file preview and single-post scheduling. Development import remains unchanged. Scope restriction requires owner decision; does not implement atomic replay-safe bulk import. CI and independent QA pending.
+
+## T-410 protected atomic bulk import (proposed draft)
+
+Replaces #111 temporary production denial with a protected local-file batch. Profile-incarnation/exact-request fingerprint yields a durable replay tombstone across re-login. Stage media before writer fence; recheck identity, moderation, target and timezone/mapping; write eligible rows, mapping and receipt in one transaction. No schema migration. Legacy development remote sources retain compatibility (atomic rows, no exact replay guarantee). Identical payload after cancellation is intentionally not re-admitted; edited payload is a new operation, not semantic dedup. Failed/pre-admission staging can leave orphan media (no deletion). Independent QA and owner release decision required; test actual rollback/replay before enabling deployment.
