@@ -30,15 +30,17 @@ def test_authenticated_workspace_viewports(role):
                 "state": "live",
                 "eligible": True,
             }
-            scheduled = [{
-                "id": 9,
-                "text": LONG_NAME,
-                "content_type": "post",
-                "scheduled_at": "2099-01-01T10:00:00Z",
-                "time_basis": "utc",
-                "status": "scheduled",
-                "channels": ["telegraph"],
-            }]
+            scheduled = [
+                {
+                    "id": 9,
+                    "text": LONG_NAME,
+                    "content_type": "post",
+                    "scheduled_at": "2099-01-01T10:00:00Z",
+                    "time_basis": "utc",
+                    "status": "scheduled",
+                    "channels": ["telegraph"],
+                }
+            ]
             responses = {
                 "/api/auth/me": {"id": 1, "login": LONG_NAME, "role": role, "profile_id": 1},
                 "/api/profiles": [{"id": 1, "name": LONG_NAME}],
@@ -48,14 +50,19 @@ def test_authenticated_workspace_viewports(role):
                 "/api/profiles/1/settings/moderation": {"enabled": False},
                 "/api/profiles/1/settings/timezone": {"zone": "Europe/Moscow"},
                 "/api/profiles/1/editor-draft": {
-                    "scope": "a" * 64, "revision": None, "data": None, "operation_state": None,
+                    "scope": "a" * 64,
+                    "revision": None,
+                    "data": None,
+                    "operation_state": None,
                 },
                 "/api/profiles/1/publish/targets": [target],
                 "/api/profiles/1/scheduled": scheduled,
                 "/api/profiles/1/scheduled/pending": [],
                 "/api/profiles/1/scheduled/report": [],
                 "/api/profiles/1/history": {
-                    "scope": "scheduled_and_observed_immediate", "entries": [], "next_cursor": None,
+                    "scope": "scheduled_and_observed_immediate",
+                    "entries": [],
+                    "next_cursor": None,
                 },
                 "/api/profiles/1/channels": [],
             }
@@ -75,10 +82,14 @@ def test_authenticated_workspace_viewports(role):
                     route.fulfill(json=responses[url.path])
                 elif request.method == "PUT" and url.path.endswith("/editor-draft"):
                     body = request.post_data_json
-                    route.fulfill(json={
-                        "scope": "a" * 64, "revision": "b" * 32,
-                        "data": body["data"], "operation_state": None,
-                    })
+                    route.fulfill(
+                        json={
+                            "scope": "a" * 64,
+                            "revision": "b" * 32,
+                            "data": body["data"],
+                            "operation_state": None,
+                        }
+                    )
                 else:
                     unexpected.append(f"{request.method} {url.path}")
                     route.fulfill(status=404, json={"detail": "Unexpected synthetic request"})
