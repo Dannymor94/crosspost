@@ -422,3 +422,7 @@
 ## Unreleased — local frontend assets
 
 - Serve integrity-pinned browser libraries from the application and remove external font requests. Prepare assets at build time; add real login-page viewport regression.
+
+## Unreleased — dialog accessibility
+
+- Keep keyboard focus in the active admin dialog, restore focus on close and support tall content on small screens.

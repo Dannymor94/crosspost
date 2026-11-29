@@ -380,3 +380,7 @@ Client editor rejects empty content before admission. Admin outcome labels now d
 ## T-501 local frontend assets (draft)
 
 React/ReactDOM 18.3.1, Preact 10.24.3 and HTM 3.1.1 use fixed SHA-512 npm tarball integrity and selected local UMD files with upstream license notices. Preparation runs in CI, Docker build and make run; browser uses only local scripts and system fonts. No runtime registry requests. Actual login pages tested with blocked external network at four widths and two themes in CI; results pending. Local download unavailable in coordinator environment.
+
+## T-501 dialog accessibility (draft)
+
+Admin shared modal traps keyboard focus in the topmost dialog, handles Escape once, restores opener focus, and allows tall content to scroll within the viewport. Close button is 44px. Synthetic Chromium regression covers keyboard traversal, nested dialog and cleanup; actual-page/device acceptance pending.
