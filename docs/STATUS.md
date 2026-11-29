@@ -384,3 +384,7 @@ React/ReactDOM 18.3.1, Preact 10.24.3 and HTM 3.1.1 use fixed SHA-512 npm tarbal
 ## T-501 dialog accessibility (draft)
 
 Admin shared modal traps keyboard focus in the topmost dialog, handles Escape once, restores opener focus, and allows tall content to scroll within the viewport. Close button is 44px. Synthetic Chromium regression covers keyboard traversal, nested dialog and cleanup; actual-page/device acceptance pending.
+
+## T-518 authenticated responsive pages (draft)
+
+Full-page synthetic authenticated client/admin browser checks cover editor, overview and calendar at 360/390/768/1440 in both themes, local-only requests, no platform effects. Long account/target names wrap, client file picker uses a native keyboard-accessible button without forced camera capture, visible editor heading and labelled inputs. CI and physical-device acceptance pending.

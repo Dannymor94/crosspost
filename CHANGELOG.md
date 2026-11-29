@@ -426,3 +426,7 @@
 ## Unreleased — dialog accessibility
 
 - Keep keyboard focus in the active admin dialog, restore focus on close and support tall content on small screens.
+
+## Unreleased — authenticated workspace responsiveness
+
+- Handle long names and narrow controls in both workspaces, accessible client file picker and labelled editor fields; add actual-page synthetic viewport checks.

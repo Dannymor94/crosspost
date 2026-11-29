@@ -3570,7 +3570,7 @@ function PublishView({ profile, user, scheduleIntent, onIntentDismiss, reuseText
       // ── Пост ──────────────────────────────────────────────────────────────
       contentType === "post" && h("div", null,
         h("textarea", {
-          className: "form-input", rows: 4, placeholder: "Текст поста…",
+          className: "form-input", rows: 4, "aria-label":"Текст поста", placeholder: "Текст поста…",
           value: text, onChange: (e) => setText(e.target.value),
           style: { resize: "vertical", fontFamily: "var(--font-ui)" },
         }),

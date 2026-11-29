@@ -700,6 +700,7 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
 
   return html`
     <div>
+      <h1 class="cp-title">Новый пост</h1>
       <p role="status">${draft.label} ${["conflict","save-error","auth"].includes(draft.status) && html`<button class="btn btn-ghost" onClick=${draft.retry}>Проверить сохранение</button>`}</p>
       ${draft.status === 'rejected' && !pending && html`<button class="btn btn-ghost" onClick=${draft.renewRejected}>Продолжить редактирование</button>`}
       ${draft.status === 'recorded' && !pending && html`<button class="btn btn-ghost" onClick=${draft.startNew}>Новый пост</button>`}
@@ -707,13 +708,12 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
       <div class="field">
         <label class="label">Фото или видео</label>
         ${!mediaFile ? html`
-          <div class="media-area" onClick=${() => fileInputRef.current.click()}>
-            <span style="font-size:32px">📎</span>
+          <button type="button" class="media-area" onClick=${() => fileInputRef.current?.click()}>
             <span>Добавьте фото или видео</span>
-            <span style="font-size:14px; color:var(--text-2)">Нажмите, чтобы выбрать</span>
-            <input ref=${fileInputRef} type="file" accept="image/*,video/*" capture="environment"
-              onChange=${e => pickFile(e.target.files[0])} />
-          </div>
+            <span style="font-size:14px; color:var(--text-2)">Выбрать файл</span>
+          </button>
+          <input ref=${fileInputRef} type="file" accept="image/*,video/*" hidden
+            aria-label="Фото или видео" onChange=${e => pickFile(e.target.files[0])} />
         ` : html`
           <div>
             ${mediaPreview
@@ -734,8 +734,8 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
         <button class="cp-button" onClick=${onReuseDismiss}>Не использовать текст</button>
       </div>`}
       <div class="field">
-        <label class="label">Текст поста</label>
-        <textarea rows="4" placeholder="Напишите текст поста…"
+        <label class="label" for="client-post-text">Текст поста</label>
+        <textarea id="client-post-text" rows="4" placeholder="Напишите текст поста…"
           value=${text} onInput=${e => setText(e.target.value)} />
       </div>
 
@@ -781,7 +781,7 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
         ${when === 'later' && html`
           <div style="margin-top:12px">
             <p class="video-warn">${zone ? `Часовой пояс: ${zone}` : "Попросите администратора настроить часовой пояс профиля."}</p>
-            <input type="datetime-local" value=${scheduledAt} onInput=${e => setScheduledAt(e.target.value)} />
+            <input type="datetime-local" aria-label="Дата и время публикации" value=${scheduledAt} onInput=${e => setScheduledAt(e.target.value)} />
           </div>
         `}
       </div>

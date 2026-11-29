@@ -151,3 +151,31 @@ html.cp-ux {
 
 .cp-ux .cp-connection-steps { padding-inline-start:24px; display:grid; gap:8px; overflow-wrap:anywhere; }
 .cp-ux .cp-stack details summary { cursor:pointer; padding:8px 0; }
+
+/* Full-page workspace: long account/target names and narrow controls. */
+.cp-ux .cp-workspace-main, .cp-ux .cp-stack > *, .cp-ux .cp-row > *,
+.cp-ux .cp-header-actions, .cp-ux .user-chip, .cp-ux .app-header > *,
+.cp-ux .form-panel, .cp-ux .target-grid > *, .cp-ux .channel-item > * {
+  min-width: 0;
+}
+.cp-ux :is(.user-name,.app-header-name,.page-subtitle,.channel-name,.target,
+  .cp-button,.sched-text,.report-preview,.outcome-err,.form-hint,.video-warn) {
+  overflow-wrap: anywhere;
+}
+.cp-ux :is(.topbar-profile-select,.form-input,.cp-theme-select,.cp-input,
+  input[type="datetime-local"],.cp-button) { max-width: 100%; }
+.cp-ux .cp-client .channel-item input { flex-shrink: 0; }
+.cp-ux .cp-client .channel-item { min-height: 44px; }
+.cp-ux .cp-client .when-pills { flex-wrap: wrap; }
+.cp-ux .cp-client .when-pills .pill { min-height: 44px; min-width: 0; }
+.cp-ux .cp-client .media-area { width: 100%; font: inherit; color: var(--cp-ink); cursor: pointer; }
+.cp-ux .cp-client .media-remove { min-height: 44px; }
+.cp-ux .cp-client .field :is(input,textarea) { max-width: 100%; min-width: 0; }
+.cp-ux .cp-admin .target-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); }
+@media (max-width:640px) {
+  .cp-ux .cp-admin .topbar-profile-select { flex: 1 1 100%; width: 100%; }
+  .cp-ux .cp-client .app-header > :first-child { flex: 1 1 100%; }
+  .cp-ux .cp-client .cp-header-actions { width: 100%; }
+  .cp-ux .cp-client .app-header-name { overflow-wrap: anywhere; }
+  .cp-ux .cp-admin .publish-actions .btn { flex: 1 1 140px; }
+}
