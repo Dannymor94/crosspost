@@ -610,6 +610,17 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
   }
 
   const hasContent = !!text.trim() || !!mediaFile;
+  const actionHint = busy ? "Выполняется операция…" :
+    pending ? "Проверьте результат предыдущей операции." :
+    !hasContent ? "Добавьте текст или файл." :
+    mediaMissing ? "Восстановите или удалите вложение." :
+    policy.enabled===null ? "Дождитесь проверки правил публикации." :
+    targetState!=="ready" ? "Дождитесь проверки доступных площадок." :
+    !buildChannelsList().length ? "Выберите хотя бы одну площадку." :
+    when==="now"&&!editorPolicy.live ? "Выберите дату и время: отправка сейчас недоступна." :
+    when==="later"&&!zone ? "Нужно настроить часовой пояс профиля." :
+    when==="later"&&!scheduledAt ? "Укажите дату и время публикации." :
+    !draft.canSend ? draft.label : "";
   async function submit() {
     if (policy.enabled === null) return;
     if (!hasContent) { setErr('Добавьте текст или файл.'); return; }
@@ -706,7 +717,12 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
       ${draft.status === 'recorded' && !pending && html`<button class="btn btn-ghost" onClick=${draft.startNew}>Новый пост</button>`}
       ${mediaMissing && html`<div class="video-warn">Медиа не восстановлено. Выберите файл заново или явно удалите вложение. <button class="btn btn-ghost" onClick=${clearMedia}>Без вложения</button></div>`}
       <div class="field">
-        <label class="label">Фото или видео</label>
+        <label class="label" for="client-post-text">Текст поста</label>
+        <textarea id="client-post-text" rows="4" placeholder="Напишите текст поста…"
+          value=${text} onInput=${e => setText(e.target.value)} />
+      </div>
+      <div class="field">
+        <label class="label">Фото или видео (необязательно, если есть текст)</label>
         ${!mediaFile ? html`
           <button type="button" class="media-area" onClick=${() => fileInputRef.current?.click()}>
             <span>Добавьте фото или видео</span>
@@ -733,11 +749,6 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
           onClick=${()=>{setText(reuseText);onReuseDismiss();}}>Вставить в пустой черновик</button>
         <button class="cp-button" onClick=${onReuseDismiss}>Не использовать текст</button>
       </div>`}
-      <div class="field">
-        <label class="label" for="client-post-text">Текст поста</label>
-        <textarea id="client-post-text" rows="4" placeholder="Напишите текст поста…"
-          value=${text} onInput=${e => setText(e.target.value)} />
-      </div>
 
       ${targetState === 'loading' && html`<p role="status">Проверяем доступные каналы…</p>`}
       ${targetState === 'error' && html`<div class="error-msg">Не удалось загрузить каналы. <button class="btn btn-ghost" onClick=${() => loadTargets(isVideo)}>Повторить</button></div>`}
@@ -775,8 +786,8 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
           <button class="cp-button" onClick=${onIntentDismiss}>Убрать выбранное время</button>
         </div>`}
         <div class="when-pills">
-          ${policy.enabled === false && editorPolicy.live && html`<button class=${'pill' + (when === 'now' ? ' active' : '')} onClick=${() => setWhen('now')}>Сейчас</button>`}
-          <button class=${'pill' + (when === 'later' ? ' active' : '')} onClick=${() => setWhen('later')}>Выбрать дату и время</button>
+          ${policy.enabled === false && editorPolicy.live && html`<button type="button" aria-pressed=${when==="now"} class=${'pill' + (when === 'now' ? ' active' : '')} onClick=${() => setWhen('now')}>Сейчас</button>`}
+          <button type="button" aria-pressed=${when==="later"} class=${'pill' + (when === 'later' ? ' active' : '')} onClick=${() => setWhen('later')}>Выбрать дату и время</button>
         </div>
         ${when === 'later' && html`
           <div style="margin-top:12px">
@@ -787,7 +798,7 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
       </div>
 
       ${err && html`<div class="error-msg">${err}</div>`}
-      ${!hasContent && html`<p class="cp-muted">Добавьте текст или файл.</p>`}
+
 
       ${pending && html`<div class="field" role="status">
         <p>Есть незавершённая операция. Повторная отправка заблокирована.</p>
@@ -799,7 +810,9 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
       ${policy.enabled === true && html`<p class="video-warn">Пост будет отправлен на проверку администратору. Укажите желаемое время.</p>`}
       ${policy.enabled === null && html`<p class="video-warn">${policy.failed ? "Не удалось получить правила публикации." : "Проверяем правила публикации…"} ${policy.failed && html`<button class="btn btn-ghost" onClick=${policy.reload}>Повторить проверку</button>`}</p>`}
       <details ref=${previewRef} class="cp-panel cp-editor-preview"></details>
-      <button class="btn btn-primary" onClick=${submit} disabled=${!hasContent || busy || pending || policy.enabled === null || (when === 'now' && !editorPolicy.live) || (when === 'later' && !zone) || !draft.canSend || mediaMissing || targetState !== 'ready' || !buildChannelsList().length}>
+      ${actionHint&&html`<p id="client-action-hint" class="cp-muted" role="status">${actionHint}</p>`}
+      <button class="btn btn-primary" aria-describedby=${actionHint?"client-action-hint":undefined}
+        onClick=${submit} disabled=${!!actionHint}>
         ${busy ? html`<span class="spinner"></span>` : null}
         ${busy ? 'Отправляем…' : policy.enabled ? 'На проверку' : when === 'later' ? 'Запланировать' : 'Отправить'}
       </button>

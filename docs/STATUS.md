@@ -388,3 +388,7 @@ Admin shared modal traps keyboard focus in the topmost dialog, handles Escape on
 ## T-518 authenticated responsive pages (draft)
 
 Full-page synthetic authenticated client/admin browser checks cover editor, overview and calendar at 360/390/768/1440 in both themes, local-only requests, no platform effects. Long account/target names wrap, client file picker uses a native keyboard-accessible button without forced camera capture, visible editor heading and labelled inputs. CI and physical-device acceptance pending.
+
+## T-511 editor action guidance (draft)
+
+Client starts with text, optional media follows. Both editors explain the next missing prerequisite beside the action; client scheduling also requires a nonempty date before submit. Date mode exposes pressed state. Existing server admission and release guards remain authoritative. Actual-page CI and independent QA pending.

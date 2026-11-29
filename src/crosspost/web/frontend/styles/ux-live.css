@@ -179,6 +179,8 @@ html.cp-ux {
   .cp-ux .cp-client .app-header-name { overflow-wrap: anywhere; }
   .cp-ux .cp-admin .publish-actions .btn { flex: 1 1 140px; }
 }
+.cp-ux .cp-client .media-area { background:var(--cp-panel); }
+.cp-ux :is(#client-action-hint,#admin-action-hint) { margin:8px 0; overflow-wrap:anywhere; }
 
 /* Long user-supplied names and content must wrap inside overview/calendar cards. */
 .cp-ux .cp-stack { grid-template-columns: minmax(0,1fr); min-width: 0; }
