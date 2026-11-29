@@ -79,5 +79,5 @@ def test_release_image_can_be_isolated_and_smoke_restores_same_image() -> None:
     workflow = DOCKER_WORKFLOW.read_text()
     assert 'image: "${CROSSPOST_IMAGE:-crosspost:local}"' in compose
     assert '"CROSSPOST_IMAGE": "crosspost:ci-" + os.environ["GITHUB_SHA"]' in workflow
-    assert 'docker image inspect --format' in workflow
+    assert "docker image inspect --format" in workflow
     assert '--entrypoint /app/.venv/bin/python "$CROSSPOST_IMAGE"' in workflow
