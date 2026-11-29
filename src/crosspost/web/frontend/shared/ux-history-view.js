@@ -38,7 +38,7 @@
       const outcomes=e.outcomes.filter(o=>Object.hasOwn(ATTENTION,o.status));
       if(!outcomes.length&&e.status!=="rejected"&&e.status!=="unknown") return [];
       return [{key:rowKey(e),when:e.created_at_utc,text:e.text,
-        rejected:e.status==="rejected",unknown:e.status==="unknown",
+        rejected:e.status==="rejected",rejectReason:e.status==="rejected"?e.reject_reason||"":null,unknown:e.status==="unknown",
         outcomes:outcomes.map(o=>({channel:o.channel,target:o.target,label:ATTENTION[o.status]}))}];
     });
   }
@@ -56,6 +56,34 @@
     },[pid,attempt]);
     return {...(!pid?{kind:"no-profile"}:result?.pid===pid&&result.attempt===attempt?result:{kind:"loading"}),
       retry:()=>setAttempt(x=>x+1)};
+  }
+  function createAttention(h,hooks) {
+    return function AttentionPanel({pid,onHistory,onDiagnostics}) {
+      const recent=useAttention(hooks,pid);
+      const [expanded,setExpanded]=hooks.useState(false);
+      hooks.useEffect(()=>setExpanded(false),[pid]);
+      const items=recent.items||[];
+      return h("section",{className:"cp-panel cp-stack","aria-live":"polite"},
+        h("h2",null,"Публикации: требуют внимания"),
+        h("p",{className:"cp-muted"},"Последние 20 сохранённых записей. Это не полный список отправок и не счётчик непрочитанных уведомлений."),
+        recent.kind==="loading"?h("p",{role:"status"},"Загружаем результаты…"):
+        recent.kind==="error"?h("p",{role:"alert"},"Не удалось загрузить результаты."):
+        recent.kind==="no-profile"?h("p",null,"Профиль пока не назначен."):
+        items.length?h("div",{className:"cp-stack"},
+          h("p",null,"Записей с предупреждениями: "+items.length),
+          ...items.slice(0,expanded?items.length:3).map(item=>h("div",{className:"cp-overview-row",key:item.key},
+            h("small",null,item.when.slice(0,16).replace("T"," ")+" UTC"),
+            h("strong",null,item.text===null?"Текст не сохранён":item.text.slice(0,120)||"Пост без текста"),
+            item.rejected?h("span",null,"Отклонено модерацией"+(item.rejectReason?": "+item.rejectReason:" (без причины)")):null,
+            item.unknown?h("span",null,"Результат неизвестен"):null,
+            ...item.outcomes.map((o,i)=>h("span",{key:i},o.channel+(o.target?" · "+o.target:"")+" — "+o.label)))),
+          items.length>3?h("button",{type:"button",className:"cp-button",onClick:()=>setExpanded(x=>!x)},expanded?"Свернуть":"Показать все предупреждения"):null,
+          h("p",{className:"cp-muted"},"При неизвестном результате или отсутствии подтверждения не отправляйте пост повторно.")):
+        h("p",null,"В последних сохранённых записях нет выявленных предупреждений."),
+        h("button",{type:"button",className:"cp-button",disabled:!pid||recent.kind==="loading",onClick:recent.retry},"Обновить результаты"),
+        h("button",{type:"button",className:"cp-button",disabled:!pid,onClick:onHistory},"К истории публикаций"),
+        onDiagnostics?h("button",{type:"button",className:"cp-button",onClick:onDiagnostics},"Диагностика"):null);
+    };
   }
   function create(h,{useState,useEffect,useRef}) {
     return function HistoryPanel({pid,onReuseText}) {
@@ -131,5 +159,5 @@
             current.cursor?h("button",{className:"cp-button",disabled:current.kind==="more",onClick:()=>load(current.cursor,entries)},current.kind==="more"?"Загрузка…":"Показать ещё"):null)));
     };
   }
-  window.CrosspostHistoryView=Object.freeze({create,validate,label,attention,useAttention});
+  window.CrosspostHistoryView=Object.freeze({create,createAttention,validate,label,attention,useAttention});
 })();

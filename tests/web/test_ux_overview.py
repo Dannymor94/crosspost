@@ -42,3 +42,35 @@ def test_overview_summary_preserves_server_order_and_rejects_bad_data():
             }
         finally:
             browser.close()
+
+
+def test_attention_projects_only_observed_problems_and_moderation_reason():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.add_script_tag(path=FRONTEND / "shared/ux-history-view.js")
+            result = page.evaluate(
+                """() => {
+                  const api=window.CrosspostHistoryView;
+                  const row={source:"scheduled",created_at_utc:"2026-11-27T12:00:00.000Z",
+                    text:"synthetic",coverage:"observed_only",outcomes:[]};
+                  const items=api.attention({scope:"scheduled_and_observed_immediate",
+                    next_cursor:null,entries:[
+                      {...row,key:"1",status:"scheduled"},
+                      {...row,key:"2",status:"rejected",reject_reason:"Needs revision"},
+                      {...row,key:"3",status:"cancelled"},
+                      {...row,key:"4",status:"submitted_observed",outcomes:[
+                        {channel:"telegram",target:"",status:"submitted"}]},
+                      {...row,key:"5",status:"unknown"}
+                    ]});
+                  return items.map(x=>[x.key,x.rejectReason,x.unknown,x.outcomes.length]);
+                }"""
+            )
+            assert result == [
+                ["scheduled:2", "Needs revision", False, 0],
+                ["scheduled:4", None, False, 1],
+                ["scheduled:5", None, True, 0],
+            ]
+        finally:
+            browser.close()
