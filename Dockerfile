@@ -22,6 +22,8 @@ RUN uv run --no-sync playwright install --with-deps chromium \
 
 COPY src/ ./src/
 COPY scripts/ ./scripts/
+# Fetch only pinned upstream distributions during build; no browser CDN.
+RUN python scripts/prepare_frontend_assets.py
 
 # Runtime paths are the only persistent writable locations; never persist
 # secrets in the image or Git. Compose mounts them as dedicated named volumes.

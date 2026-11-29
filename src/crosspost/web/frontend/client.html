@@ -4,8 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Публикации</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
 <style>
 :root {
   --bg: #0f1117;
@@ -23,7 +21,7 @@
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 body {
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   background: var(--bg);
   color: var(--text-1);
   font-size: 18px;
@@ -347,9 +345,9 @@ textarea { resize: vertical; min-height: 110px; }
 </head>
 <body class="cp-client">
 <div id="root"></div>
-<script src="https://unpkg.com/preact@10.24.3/dist/preact.umd.js"></script>
-<script src="https://unpkg.com/preact@10.24.3/hooks/dist/hooks.umd.js"></script>
-<script src="https://unpkg.com/htm@3.1.1/dist/htm.js"></script>
+<script src="/static/vendor/preact.umd.js"></script>
+<script src="/static/vendor/hooks.umd.js"></script>
+<script src="/static/vendor/htm.js"></script>
 <script src="/static/operation-guard.js"></script>
 <script src="/static/schedule-time.js"></script>
 <script src="/static/editor-targets.js"></script>

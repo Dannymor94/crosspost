@@ -22,6 +22,9 @@ jobs:
       - name: Install dependencies
         run: uv sync --extra dev --extra browser --extra infra --extra crypto
 
+      - name: Prepare pinned frontend assets
+        run: uv run python scripts/prepare_frontend_assets.py
+
       - name: Install Playwright browsers
         run: |
           sudo apt-get update
