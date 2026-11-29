@@ -398,3 +398,7 @@
 ## Unreleased — support and moderation visibility
 
 - Show scheduling zone and pending count in audited client support; preserve partial queue errors, refresh uncertain decisions and avoid false zero counts.
+
+## Unreleased — moderation history
+
+- Retain the distinction between newly rejected and cancelled posts and show the optional moderation reason in scoped history. Historical NULL markers are unchanged.

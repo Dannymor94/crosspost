@@ -280,7 +280,7 @@ class PublicationRepository:
                 ScheduledPost.profile_id == self._pid,
                 ScheduledPost.status == ScheduledPostStatus.PENDING_APPROVAL,
             )
-            .values(status=ScheduledPostStatus.CANCELLED, reject_reason=reason or None)
+            .values(status=ScheduledPostStatus.CANCELLED, reject_reason=reason.strip())
         )
         await self._s.commit()
         return getattr(result, "rowcount", 0) > 0

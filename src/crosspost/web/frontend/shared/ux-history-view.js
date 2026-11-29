@@ -20,6 +20,7 @@
          !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(e.created_at_utc)||
          !Number.isFinite(Date.parse(e.created_at_utc))||
          !(e.text===null||typeof e.text==="string")||typeof e.status!=="string"||
+         !(e.reject_reason==null||typeof e.reject_reason==="string")||
          e.coverage!=="observed_only"||!Array.isArray(e.outcomes)||
          e.outcomes.some(o=>!o||typeof o.channel!=="string"||typeof o.target!=="string"||typeof o.status!=="string"))||
        new Set(data.entries.map(rowKey)).size!==data.entries.length) throw Error("Invalid history");
@@ -102,6 +103,7 @@
             h("span",{className:"cp-muted"},e.source==="scheduled"?"Из расписания":"Немедленная")),
           h("small",{className:"cp-muted"},"Создано: "+e.created_at_utc.slice(0,16).replace("T"," ")+" UTC"),
           h("p",{className:"cp-preview-text"},e.text===null?"Текст не был сохранён в истории":e.text||"Без текста"),
+          e.status==="rejected"?h("p",{className:"cp-preview-text"},e.reject_reason?"Причина отклонения: "+e.reject_reason:"Причина отклонения не указана."):null,
           onReuseText&&typeof e.text==="string"&&e.text.trim()&&e.text.length<=200000?h("button",{type:"button",className:"cp-button",onClick:()=>onReuseText(e.text)},"Использовать текст"):null,
           e.outcomes.length?h("details",null,h("summary",null,"Результаты по площадкам ("+e.outcomes.length+")"),
             ...e.outcomes.map((o,i)=>h("div",{key:i,className:"cp-history-outcome"},
