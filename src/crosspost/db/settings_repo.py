@@ -76,8 +76,8 @@ class ProfileSettingsRepository:
         value = await self.get(_KEY_MEDIA_FOLDER)
         return str(value.get("path", "")) if value else ""
 
-    async def set_media_folder(self, path: str) -> None:
-        await self.set(_KEY_MEDIA_FOLDER, {"path": path})
+    async def set_media_folder(self, path: str, *, commit: bool = True) -> None:
+        await self.set(_KEY_MEDIA_FOLDER, {"path": path}, commit=commit)
 
     # ── Модерация клиентских постов ────────────────────────────────────────────
 
