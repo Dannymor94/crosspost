@@ -424,3 +424,7 @@ Coordinator review found per-row commits and no durable batch admission key. Los
 ## T-410 protected atomic bulk import (proposed draft)
 
 Replaces #111 temporary production denial with a protected local-file batch. Profile-incarnation/exact-request fingerprint yields a durable replay tombstone across re-login. Stage media before writer fence; recheck identity, moderation, target and timezone/mapping; write eligible rows, mapping and receipt in one transaction. No schema migration. Legacy development remote sources retain compatibility (atomic rows, no exact replay guarantee). Identical payload after cancellation is intentionally not re-admitted; edited payload is a new operation, not semantic dedup. Failed/pre-admission staging can leave orphan media (no deletion). Independent QA and owner release decision required; test actual rollback/replay before enabling deployment.
+
+## T-410 import settings mutation fence (draft)
+
+Explicit preview mapping persistence and import settings PUT now check actor/profile incarnation under writer fence. PUT writes both settings atomically after source-policy check. Denied-fence regression covers preview and PUT; actual concurrent revocation remains independent QA. CI pending.

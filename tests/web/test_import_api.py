@@ -964,3 +964,39 @@ async def test_production_bulk_import_atomic_and_replay_safe(client, factory, mo
     assert replay.status_code == 409
     async with factory() as s:
         assert len(await PublicationRepository(s, profile_id=pid).list_scheduled()) == 2
+
+
+@pytest.mark.parametrize("route", ["preview", "settings"])
+async def test_import_mapping_writes_respect_admission_fence(client, factory, monkeypatch, route):
+    from fastapi import HTTPException
+
+    from crosspost.db.settings_repo import ProfileSettingsRepository
+
+    pid = await _make_profile_with_live(factory, [], name="import-fence")
+
+    async def denied(_session, _identity):
+        raise HTTPException(409, "Сеанс изменился")
+
+    monkeypatch.setattr(import_plan, "acquire_admission_fence", denied)
+    mapping = {"file": "название", "text": "описание"}
+    if route == "preview":
+        response = await client.post(
+            f"/api/profiles/{pid}/import/preview",
+            files=[("table", ("plan.csv", _csv("название,описание\n01.jpg,Пост\n"), "text/csv"))],
+            data={
+                "filenames": json.dumps(["01.jpg"]),
+                "column_mapping": json.dumps(mapping),
+                "start_date": "2099-01-01",
+                "times_csv": "10:00",
+            },
+        )
+    else:
+        response = await client.put(
+            f"/api/profiles/{pid}/import/settings",
+            json={"column_mapping": mapping, "media_folder": "/unused"},
+        )
+    assert response.status_code == 409
+    async with factory() as s:
+        settings = ProfileSettingsRepository(s, profile_id=pid)
+        assert await settings.get_column_mapping() == {}
+        assert await settings.get_media_folder() == ""

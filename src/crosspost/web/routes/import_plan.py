@@ -337,6 +337,7 @@ async def _validate_channels(
 async def import_preview(
     profile_id: int,
     session: SessionDep,
+    user: CurrentUser,
     table: UploadFile | None = File(None),  # noqa: B008
     sheet_url: str | None = Form(None),  # альтернатива файлу: ссылка на Google Таблицу
     filenames: str = Form(...),  # JSON list[str] — имена будущих картинок
@@ -365,11 +366,12 @@ async def import_preview(
     if not isinstance(file_list, list):
         raise HTTPException(status_code=422, detail="filenames: ожидается JSON-массив строк")
 
+    explicit_mapping = _parse_mapping(column_mapping)
+    identity = await admission_identity(session, user, profile_id) if explicit_mapping else None
     data, filename = await _load_table_bytes(table, sheet_url)
 
     settings = ProfileSettingsRepository(session, profile_id=profile_id)
     zone = await _import_zone(settings, schedule_zone)
-    explicit_mapping = _parse_mapping(column_mapping)
     mapping = explicit_mapping or await settings.get_column_mapping()
 
     # Распознавание колонок с фолбэком — без падения.
@@ -394,8 +396,10 @@ async def import_preview(
     if zone is not None:
         _resolve_import_times(report, zone, datetime.now(UTC))
 
-    # Явно присланный рабочий маппинг запоминаем для профиля.
-    if explicit_mapping:
+    # The preview writes only a valid explicit mapping, fenced against revocation.
+    if identity is not None:
+        await session.rollback()
+        await acquire_admission_fence(session, identity)
         await settings.set_column_mapping(explicit_mapping)
     return _to_preview(report, zone)
 
@@ -687,16 +691,20 @@ async def get_import_settings(profile_id: int, session: SessionDep) -> SettingsO
 
 @router.put("/api/profiles/{profile_id}/import/settings", response_model=SettingsOut)
 async def put_import_settings(
-    profile_id: int, session: SessionDep, body: SettingsIn
+    profile_id: int, session: SessionDep, user: CurrentUser, body: SettingsIn
 ) -> SettingsOut:
-    """Сохранить настройки импорта (папка и/или маппинг). Не заданные поля не трогаем."""
+    """Сохранить настройки импорта атомарно, с проверкой текущего сеанса."""
+    identity = await admission_identity(session, user, profile_id)
+    if body.media_folder is not None and body.media_folder.strip():
+        require_external_sources()
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
     settings = ProfileSettingsRepository(session, profile_id=profile_id)
     if body.media_folder is not None:
-        if body.media_folder.strip():
-            require_external_sources()
-        await settings.set_media_folder(body.media_folder.strip())
+        await settings.set_media_folder(body.media_folder.strip(), commit=False)
     if body.column_mapping is not None:
-        await settings.set_column_mapping(body.column_mapping)
+        await settings.set_column_mapping(body.column_mapping, commit=False)
+    await session.commit()
     return SettingsOut(
         media_folder=await settings.get_media_folder() if external_sources_allowed() else "",
         column_mapping=await settings.get_column_mapping(),
