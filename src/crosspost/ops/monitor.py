@@ -47,9 +47,7 @@ class MonitorConfig:
             raise ValueError("Monitor needs an HTTPS URL (or local loopback), without credentials")
 
 
-def probe_health(
-    url: str, *, timeout_seconds: float = 5, mode: str = "publication"
-) -> str:
+def probe_health(url: str, *, timeout_seconds: float = 5, mode: str = "publication") -> str:
     """Require the readiness JSON contract, not just an HTTP 200."""
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
     try:
@@ -72,9 +70,7 @@ def probe_health(
     return "degraded" if payload.get("error_spike") is True else "up"
 
 
-def send_telegram_alert(
-    *, token: str, chat_id: str, state: str, mode: str = "publication"
-) -> None:
+def send_telegram_alert(*, token: str, chat_id: str, state: str, mode: str = "publication") -> None:
     """Send a bounded-retry, non-secret Telegram alert; never log transport errors."""
     if not token or not chat_id or state not in _STATES:
         raise ValueError("Monitor Telegram credentials or state invalid")
@@ -152,9 +148,7 @@ def run_monitor_once(
     """Deliver only transitions; failed notifications leave old state for retry."""
     current = (
         probe
-        or (
-            lambda url: probe_health(url, timeout_seconds=config.timeout_seconds, mode=config.mode)
-        )
+        or (lambda url: probe_health(url, timeout_seconds=config.timeout_seconds, mode=config.mode))
     )(config.health_url)
     if current not in _STATES:
         current = "down"
