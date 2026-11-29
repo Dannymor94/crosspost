@@ -450,3 +450,7 @@
 ## Unreleased — verified scheduled backup job
 
 - Add lock-protected online SQLite backup job with disk headroom guard and verified receipt; no automatic deletion or external transfer.
+
+## Unreleased — backup freshness
+
+- Check the newest scheduled SQLite backup's integrity and authenticated age without creating or deleting backups.
