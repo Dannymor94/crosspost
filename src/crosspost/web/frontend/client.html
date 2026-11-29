@@ -339,6 +339,7 @@ textarea { resize: vertical; min-height: 110px; }
 <script src="/static/shared/ux-workspace.js"></script>
 <script src="/static/shared/ux-overview.js"></script>
 <script src="/static/shared/ux-editor-preview.js"></script>
+<script src="/static/shared/ux-editor-policy.js"></script>
 <script src="/static/shared/ux-calendar.js"></script>
 <script src="/static/shared/ux-calendar-view.js"></script>
 <script src="/static/shared/ux-history-view.js"></script>
@@ -481,6 +482,7 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
   const pid = user.profile_id;
   const zone = useScheduleZone(pid);
   const policy = useModeration(pid);
+  const editorPolicy = window.CrosspostEditorPolicy.usePolicy({useState,useEffect});
   const ops = window.CrosspostOperations;
   const opScope = ops.scope(user, pid);
   const [pending, setPending] = useState(() => ops.pending(opScope));
@@ -525,7 +527,9 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
     }
   });
 
-  useEffect(() => { if (policy.enabled === true && draft.loaded) setWhen('later'); }, [policy.enabled, draft.loaded]);
+  useEffect(() => {
+    if ((policy.enabled === true || (editorPolicy.kind==="ready" && !editorPolicy.live)) && draft.loaded) setWhen('later');
+  }, [policy.enabled, editorPolicy.kind, editorPolicy.live, draft.loaded]);
   const isVideo = mediaFile && mediaFile.type.startsWith('video/');
 
   const targetKey = t => t.target_id ? `${t.channel}::${t.target_id}` : t.channel;
@@ -609,7 +613,7 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
 
   async function submit() {
     if (policy.enabled === null) return;
-    if (policy.enabled && when !== 'later') { setWhen('later'); return; }
+    if ((policy.enabled || !editorPolicy.live) && when !== 'later') { setWhen('later'); return; }
     if (submitting.current || busy || ops.pending(opScope) || targetState !== 'ready' || !draft.canSend || mediaMissing) { setPending(ops.pending(opScope)); return; }
     setErr('');
     const channelsList = buildChannelsList();
@@ -664,8 +668,8 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
         draft.markRecorded(submittedDraft);
         if (!post.id || !['scheduled','pending_approval'].includes(post.status)) { setErr('Создание поста не подтверждено. Черновик сохранён.'); return; }
         const feedback = post.status === 'pending_approval'
-          ? { msg: 'Пост отправлен на проверку.', sub: 'Мы опубликуем его, как только проверим.' }
-          : { msg: `Пост выйдет ${window.CrosspostTime.label(post.scheduled_at, zone)}.`, sub: '' };
+          ? { msg: 'Пост отправлен на проверку.', sub: 'Администратор должен одобрить пост. Отправка зависит от доступности сервиса.' }
+          : { msg: `Пост запланирован на ${window.CrosspostTime.label(post.scheduled_at, zone)}.`, sub: editorPolicy.live ? '' : 'Реальная отправка пока отключена.' };
         if (await draft.clearSubmitted(submittedDraft)) {
           await ops.complete(opScope, post);
           setSuccess({...feedback, cleared:true});
@@ -679,7 +683,7 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
   function reset() {
     mediaFence.current.invalidate();
     setMediaFile(null); setMediaPreview(null);
-    setText(''); setWhen(policy.enabled ? 'later' : 'now'); setScheduledAt(''); setMediaMissing(false); replaceChecked({});
+    setText(''); setWhen(policy.enabled || !editorPolicy.live ? 'later' : 'now'); setScheduledAt(''); setMediaMissing(false); replaceChecked({});
     setErr(''); setSuccess(null);
   }
 
@@ -771,7 +775,7 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
           <button class="cp-button" onClick=${onIntentDismiss}>Убрать выбранное время</button>
         </div>`}
         <div class="when-pills">
-          ${policy.enabled === false && html`<button class=${'pill' + (when === 'now' ? ' active' : '')} onClick=${() => setWhen('now')}>Сейчас</button>`}
+          ${policy.enabled === false && editorPolicy.live && html`<button class=${'pill' + (when === 'now' ? ' active' : '')} onClick=${() => setWhen('now')}>Сейчас</button>`}
           <button class=${'pill' + (when === 'later' ? ' active' : '')} onClick=${() => setWhen('later')}>Выбрать дату и время</button>
         </div>
         ${when === 'later' && html`
@@ -790,10 +794,11 @@ function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuse
         ${receipt && html`<p>${receipt.message}</p>`}
         ${receipt?.known && html`<button class="btn btn-ghost" onClick=${acknowledgeOperation}>Результат проверен</button>`}
       </div>`}
+      ${!editorPolicy.live && html`<p class="video-warn">${editorPolicy.kind==="error"?"Не удалось проверить разрешение отправки.":editorPolicy.kind==="loading"?"Проверяем разрешение отправки…":"Реальная отправка отключена. Можно запланировать пост."} ${editorPolicy.kind==="error"&&html`<button class="btn btn-ghost" onClick=${editorPolicy.reload}>Обновить разрешения</button>`}</p>`}
       ${policy.enabled === true && html`<p class="video-warn">Пост будет отправлен на проверку администратору. Укажите желаемое время.</p>`}
       ${policy.enabled === null && html`<p class="video-warn">${policy.failed ? "Не удалось получить правила публикации." : "Проверяем правила публикации…"} ${policy.failed && html`<button class="btn btn-ghost" onClick=${policy.reload}>Повторить проверку</button>`}</p>`}
       <details ref=${previewRef} class="cp-panel cp-editor-preview"></details>
-      <button class="btn btn-primary" onClick=${submit} disabled=${busy || pending || policy.enabled === null || (when === 'later' && !zone) || !draft.canSend || mediaMissing || targetState !== 'ready' || !buildChannelsList().length}>
+      <button class="btn btn-primary" onClick=${submit} disabled=${busy || pending || policy.enabled === null || (when === 'now' && !editorPolicy.live) || (when === 'later' && !zone) || !draft.canSend || mediaMissing || targetState !== 'ready' || !buildChannelsList().length}>
         ${busy ? html`<span class="spinner"></span>` : null}
         ${busy ? 'Отправляем…' : policy.enabled ? 'На проверку' : when === 'later' ? 'Запланировать' : 'Отправить'}
       </button>
