@@ -486,3 +486,7 @@
 ## Unreleased — target mutation scope
 
 - Fence target writes, enforce channel/profile match and atomically update name, value and topic.
+
+## Unreleased — operator provider release gate
+
+- Separately gate legacy operator connections/discovery and show their unavailable state in the closed pilot without enabling publication.

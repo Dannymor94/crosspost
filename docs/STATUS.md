@@ -444,3 +444,7 @@ AUD-01: legacy direct client creation requires 12–256 password characters in p
 ## T-410 target mutation fence (draft)
 
 AUD-02: target CRUD and legacy single-target writes now check actor/profile under writer lock; create includes topic in one commit, PATCH validates all fields before atomic update, PATCH/DELETE require matching channel as well as profile. No schema migration. Legacy read-triggered seeding and Telegram discovery are separate review boundaries. Denied-fence and wrong-channel regressions; CI/independent QA pending.
+
+## T-409 operator connection release gate (draft)
+
+AUD-01/03: legacy operator provider routes, Telegram login and discovery independently require explicit operator-connection release in production (default false). Health pilot requires the seventh disabled flag; admin UI hides external provider actions when policy unknown/off. Local target CRUD and synthetic scheduling remain available. No network sandbox or proof of actual egress denial; explicit owner approval for real provider interactions. CI/independent QA pending.
