@@ -482,3 +482,7 @@
 ## Unreleased — administrative write admission
 
 - Fence owner profile/account creation and browser settings writes; strengthen production direct-account password policy and record account creation without credentials.
+
+## Unreleased — target mutation scope
+
+- Fence target writes, enforce channel/profile match and atomically update name, value and topic.

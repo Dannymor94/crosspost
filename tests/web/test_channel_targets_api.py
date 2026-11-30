@@ -206,3 +206,40 @@ async def test_channel_status_exposes_target_field(client, factory):
     assert vk["target_field"]["name"] == "target"
 
     assert statuses["telegraph"]["target_field"] is None
+
+
+async def test_target_mutations_require_matching_channel_and_valid_complete_patch(client, factory):
+    pid = await _profile(factory)
+    base = f"/api/profiles/{pid}/channels"
+    created = await client.post(
+        f"{base}/telegram/targets",
+        json={"name": "Original", "value": "@example", "topic_id": 25},
+    )
+    assert created.status_code == 200
+    tid = created.json()["id"]
+    wrong = f"{base}/vk_wall/targets/{tid}"
+    assert (await client.patch(wrong, json={"name": "Wrong"})).status_code == 404
+    assert (await client.delete(wrong)).status_code == 404
+    correct = f"{base}/telegram/targets/{tid}"
+    invalid = await client.patch(correct, json={"name": "Partial", "value": ""})
+    assert invalid.status_code == 422
+    assert (await client.get(f"{base}/telegram/targets")).json() == [created.json()]
+
+
+async def test_target_mutation_denied_fence_does_not_change_rows(client, factory, monkeypatch):
+    from fastapi import HTTPException
+
+    pid = await _profile(factory)
+    base = f"/api/profiles/{pid}/channels/telegram/targets"
+    created = await client.post(base, json={"name": "Original", "value": "@example"})
+    assert created.status_code == 200
+    tid = created.json()["id"]
+
+    async def denied(_session, _identity):
+        raise HTTPException(409, "Сеанс изменился")
+
+    monkeypatch.setattr(channels, "acquire_admission_fence", denied)
+    assert (await client.post(base, json={"name": "New", "value": "@new"})).status_code == 409
+    assert (await client.patch(f"{base}/{tid}", json={"name": "Changed"})).status_code == 409
+    assert (await client.delete(f"{base}/{tid}")).status_code == 409
+    assert (await client.get(base)).json() == [created.json()]
