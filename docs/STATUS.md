@@ -448,3 +448,7 @@ AUD-02: target CRUD and legacy single-target writes now check actor/profile unde
 ## T-409 operator connection release gate (draft)
 
 AUD-01/03: legacy operator provider routes, Telegram login and discovery independently require explicit operator-connection release in production (default false). Health pilot requires the seventh disabled flag; admin UI hides external provider actions when policy unknown/off. Local target CRUD and synthetic scheduling remain available. No network sandbox or proof of actual egress denial; explicit owner approval for real provider interactions. CI/independent QA pending.
+
+## T-213 multipart admission budget (draft)
+
+AUD-03: production single-worker app admits at most two concurrent multipart requests before parsing; rejects excess with 503 and Retry-After, and releases on completion/error/cancellation. CSRF remains outside the gate. This is a conservative proposed pilot concurrency ceiling, not per-tenant fairness, global disk reservation, upload timeout or network sandbox. Public byte cap remains Caddy's streaming gate; loopback must remain private. Synthetic concurrency regression; CI and independent QA pending.
