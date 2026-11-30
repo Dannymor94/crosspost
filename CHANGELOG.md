@@ -478,3 +478,7 @@
 ## Unreleased — import resource limits
 
 - Bound table reads, table rows/columns, XLSX expansion, production bulk staged media copies, and public ingress request size.
+
+## Unreleased — administrative write admission
+
+- Fence owner profile/account creation and browser settings writes; strengthen production direct-account password policy and record account creation without credentials.

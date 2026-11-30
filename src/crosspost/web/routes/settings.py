@@ -12,7 +12,8 @@ from pydantic import BaseModel
 
 from crosspost import runtime_settings
 from crosspost.config import browser_headless
-from crosspost.web.deps import AdminUser
+from crosspost.web.deps import AdminUser, SessionDep
+from crosspost.web.session_fence import acquire_admin_fence
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -28,7 +29,13 @@ async def get_browser_visibility(_: AdminUser) -> BrowserVisibility:
 
 
 @router.put("/browser", response_model=BrowserVisibility)
-async def set_browser_visibility(body: BrowserVisibility, _: AdminUser) -> BrowserVisibility:
+async def set_browser_visibility(
+    body: BrowserVisibility, admin: AdminUser, session: SessionDep
+) -> BrowserVisibility:
     """Задать override видимости браузера. Возвращает новый эффективный режим."""
-    runtime_settings.set_browser_headless(body.headless)
-    return BrowserVisibility(headless=browser_headless())
+    await acquire_admin_fence(session, admin)
+    try:
+        runtime_settings.set_browser_headless(body.headless)
+        return BrowserVisibility(headless=browser_headless())
+    finally:
+        await session.rollback()

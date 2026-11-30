@@ -436,3 +436,7 @@ Coordinator review identified active MIME types served on the application origin
 ## T-410 import resource bounds (draft)
 
 Bound public Caddy request body to 550 MiB, local table read to 5 MiB, physical table rows to 2000 plus header and columns to 128, XLSX member count to 256 and declared expansion to 32 MiB. Production bulk imports allow 200 uploads and 512 MiB estimated staged copies (including repeated source files). Invalid XLSX returns controlled table error. These are proposed pilot limits, not disk reservations or global quotas; direct loopback ingress, concurrent requests, media metadata, zip parser worst-case and real host headroom require review. No media deletion. CI/independent QA pending.
+
+## T-409 administrative write admission (draft)
+
+AUD-01: legacy direct client creation requires 12–256 password characters in production, hashes off the writer path, fences owner/profile before atomic account and audit commit. Global profile creation and browser visibility changes recheck owner incarnation under SQLite writer fence. Browser visibility file write is serialized, not a SQLite transaction. Existing development account password minimum remains compatible. UI masks password during entry and recommends invitation. Denied-fence tests, CI and independent file-backed race review pending. No VPS actions.
