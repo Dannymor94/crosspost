@@ -440,3 +440,7 @@ Bound public Caddy request body to 550 MiB, local table read to 5 MiB, physical 
 ## T-409 administrative write admission (draft)
 
 AUD-01: legacy direct client creation requires 12–256 password characters in production, hashes off the writer path, fences owner/profile before atomic account and audit commit. Global profile creation and browser visibility changes recheck owner incarnation under SQLite writer fence. Browser visibility file write is serialized, not a SQLite transaction. Existing development account password minimum remains compatible. UI masks password during entry and recommends invitation. Denied-fence tests, CI and independent file-backed race review pending. No VPS actions.
+
+## T-410 target mutation fence (draft)
+
+AUD-02: target CRUD and legacy single-target writes now check actor/profile under writer lock; create includes topic in one commit, PATCH validates all fields before atomic update, PATCH/DELETE require matching channel as well as profile. No schema migration. Legacy read-triggered seeding and Telegram discovery are separate review boundaries. Denied-fence and wrong-channel regressions; CI/independent QA pending.

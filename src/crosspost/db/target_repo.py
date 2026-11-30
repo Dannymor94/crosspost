@@ -65,18 +65,41 @@ class ChannelTargetRepository:
 
     # ── Запись ────────────────────────────────────────────────────────────────
 
-    async def add_target(self, channel: str, name: str, value: str) -> ChannelTarget:
+    async def add_target(
+        self, channel: str, name: str, value: str, *, topic_id: int | None = None
+    ) -> ChannelTarget:
         """Создать цель. value шифруется; нормализацию делает вызывающий (роут)."""
         target = ChannelTarget(
             profile_id=self._pid,
             channel=channel,
             name=name,
             value_blob=encrypt_blob(self._vault, value),
+            topic_id=topic_id,
         )
         self._s.add(target)
         await self._s.commit()
         await self._s.refresh(target)
         return target
+
+    async def update_target(
+        self,
+        target: ChannelTarget,
+        *,
+        name: str | None,
+        value: str | None,
+        topic_id: int | None,
+        update_topic: bool,
+    ) -> None:
+        """Caller holds admission fence and has checked channel/profile scope."""
+        if target.profile_id != self._pid:
+            raise ValueError("target scope mismatch")
+        if name is not None:
+            target.name = name
+        if value is not None:
+            target.value_blob = encrypt_blob(self._vault, value)
+        if update_topic:
+            target.topic_id = topic_id
+        await self._s.commit()
 
     async def rename_target(self, target_id: int, name: str) -> bool:
         """Переименовать цель профиля. True если нашли."""
