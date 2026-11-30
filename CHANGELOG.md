@@ -490,3 +490,7 @@
 ## Unreleased — operator provider release gate
 
 - Separately gate legacy operator connections/discovery and show their unavailable state in the closed pilot without enabling publication.
+
+## Unreleased — multipart concurrency budget
+
+- Bound concurrent production multipart requests before body parsing and report temporary overload without queueing or automatic retries.

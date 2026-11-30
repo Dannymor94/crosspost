@@ -208,3 +208,13 @@ multipart storage and host headroom before opening ingress. No automatic
 cleanup or deployment is introduced.
 
 Legacy operator-side connection, validation, browser/Telegram login and Telegram discovery routes are independently disabled by CROSSPOST_OPERATOR_CONNECTION_ENABLED=false. This gate is not tied to enabling publication; owner-approved provider setup can later be authorized separately. Local target CRUD remains available. Do not change flags to work around pilot restrictions.
+
+Proposed concurrent upload budget: at most two in-flight multipart requests
+per single application worker, covering body parsing and handler completion.
+Overload returns 503 with Retry-After; verify the operation result before a
+manual retry. No automatic retry is authorized. This is a per-process ceiling,
+not per-tenant fairness, bandwidth/time limits, actual disk reservation or
+protection against repeated sequential requests. Caddy still enforces the
+streamed byte cap; the loopback application port must remain private. Actual
+host capacity, temp spool filesystem, ingress restrictions and load tests
+remain Gate B/C. Keep the one-worker contract.

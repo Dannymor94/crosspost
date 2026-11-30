@@ -47,6 +47,7 @@ from crosspost.web.routes import (
 )
 from crosspost.web.signed_media import redact_media_tokens
 from crosspost.web.source_gate import external_sources_allowed
+from crosspost.web.upload_admission import MultipartAdmissionMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +165,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Crosspost Admin", lifespan=lifespan)
+    # CSRF is outermost; reject invalid proofs before reserving an upload slot.
+    app.add_middleware(MultipartAdmissionMiddleware)
     app.add_middleware(CSRFMiddleware)
     app.include_router(auth.router)
     app.include_router(health.router)
