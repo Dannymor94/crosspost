@@ -31,7 +31,10 @@ def test_submitted_journal_filter_and_badge_semantics():
     )
     run = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True)
     result = json.loads(run.stdout)
-    assert result["states"] == [True, True, True, False, False, False]
+    # Unknown observations require attention, not an automatic retry.
+    assert result["states"] == [True, True, True, False, False, True]
+    assert result["meta"]["unknown"]["cls"] == "warning"
+    assert result["meta"]["unknown"]["label"] == "Результат неизвестен"
     assert result["meta"]["done"]["label"] == "Опубликовано"
     assert "без квитанции" in result["meta"]["submitted"]["label"]
     assert result["meta"]["in_progress"]["label"] == "Выполняется"

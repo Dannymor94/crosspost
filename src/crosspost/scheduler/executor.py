@@ -42,6 +42,7 @@ from crosspost.db.profile_repo import ProfileRepository
 from crosspost.db.publication_repo import PublicationRepository
 from crosspost.db.scheduler_repo import SchedulerRepository
 from crosspost.db.vault import get_vault
+from crosspost.ops.health import SchedulerProgress
 from crosspost.orchestrator.adapter_factory import build_profile_adapter
 from crosspost.orchestrator.article_flow import StepResult, StepState, run_binding
 from crosspost.orchestrator.breaker import BreakerPolicy
@@ -52,6 +53,7 @@ from crosspost.orchestrator.publish_service import (
     selections_from_stored,
 )
 from crosspost.scheduler.browser_cooldown import BrowserCooldown
+from crosspost.scheduler.schedule_time import schedule_is_due
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +88,7 @@ class ScheduledExecutor:
         breaker_lease_seconds: float = 600.0,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: SleepFn = asyncio.sleep,
+        progress: SchedulerProgress | None = None,
     ) -> None:
         self._factory = session_factory
         self._max_attempts = max(1, max_attempts)
@@ -95,11 +98,17 @@ class ScheduledExecutor:
         self._breaker_policy = BreakerPolicy(breaker_cooldown_seconds, breaker_lease_seconds)
         self._clock = clock
         self._sleep = sleep
+        self.progress = progress or SchedulerProgress()
 
     # ── Конфигурация ──────────────────────────────────────────────────────────
 
     @classmethod
-    def from_env(cls, session_factory: async_sessionmaker[AsyncSession]) -> ScheduledExecutor:
+    def from_env(
+        cls,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        progress: SchedulerProgress | None = None,
+    ) -> ScheduledExecutor:
         """Построить исполнитель из env (значения инжектит load_config в lifespan)."""
         return cls(
             session_factory,
@@ -111,16 +120,17 @@ class ScheduledExecutor:
             ),
             breaker_cooldown_seconds=BreakerPolicy.from_env().cooldown_seconds,
             breaker_lease_seconds=BreakerPolicy.from_env().lease_seconds,
+            progress=progress,
         )
 
     # ── Публичный API ─────────────────────────────────────────────────────────
 
-    async def publish_post_now(self, post_id: int) -> None:
+    async def publish_post_now(self, post_id: int) -> bool:
         """Немедленно опубликовать запланированный пост, не дожидаясь тика.
 
         Идемпотентно: если пост уже исполнен или отменён — ничего не делает.
         """
-        await self._process_post(post_id)
+        return await self._process_post(post_id)
 
     async def run_forever(self) -> None:
         """Бесконечный цикл поллинга. Отменяется через task.cancel() в lifespan."""
@@ -137,7 +147,10 @@ class ScheduledExecutor:
                 logger.info("scheduler executor stopped")
                 raise
             except Exception:  # noqa: BLE001 — тик не должен ронять демона
+                self.progress.failed()
                 logger.exception("scheduler tick failed")
+            else:
+                self.progress.succeeded()
             await self._sleep(self._poll)
 
     async def run_once(self, *, now: datetime | None = None) -> list[int]:
@@ -148,7 +161,9 @@ class ScheduledExecutor:
         moment = now if now is not None else self._clock()
         async with self._factory() as session:
             active = await SchedulerRepository(session).list_scheduled_active()
-        due_ids = [p.id for p in active if _as_naive(p.scheduled_at) <= _as_naive(moment)]
+        due_ids = [
+            p.id for p in active if schedule_is_due(p.scheduled_at, p.scheduled_at_utc, moment)
+        ]
 
         processed: list[int] = []
         for i, post_id in enumerate(due_ids):
@@ -156,24 +171,34 @@ class ScheduledExecutor:
                 await self._sleep(self._pacing)  # разнос отправок (анти-бан)
             await self._process_post(post_id, now=moment)
             processed.append(post_id)
+            self.progress.pulse()
         return processed
 
     # ── Обработка одного поста ────────────────────────────────────────────────
 
-    async def _process_post(self, post_id: int, *, now: datetime | None = None) -> None:
+    async def _process_post(self, post_id: int, *, now: datetime | None = None) -> bool:
         moment = now if now is not None else self._clock()
         async with self._factory() as session:
             sched_repo = SchedulerRepository(session)
             post = await sched_repo.get(post_id)
             if post is None or str(post.status) != "scheduled":
-                return  # отменён/уже исполнен между сканом и обработкой
-            if not await sched_repo.claim(post_id):
-                return  # атомарный клейм не удался — пост уже взят/изменён
+                return False  # отменён/уже исполнен между сканом и обработкой
+            if now is not None and not schedule_is_due(
+                post.scheduled_at, post.scheduled_at_utc, moment
+            ):
+                return False
+            expected = (post.scheduled_at, post.scheduled_at_utc) if now is not None else None
+            if not await sched_repo.claim(post_id, expected_time=expected):
+                return False  # атомарный клейм не удался — пост уже взят/изменён
 
+            # PATCH may have committed between the first read and claim.
+            # The claimed snapshot is the only one that may be dispatched.
+            post = await sched_repo.get(post_id)
+            assert post is not None
             selections = selections_from_stored(post.channels)
             if not selections:
                 await sched_repo.finalize(post_id, success=True)  # нечего слать → закрыть
-                return
+                return True
 
             pub_repo = PublicationRepository(session, profile_id=post.profile_id)
             pubid = scheduled_publication_id(post_id)
@@ -210,11 +235,12 @@ class ScheduledExecutor:
             # pending → не финализируем: вернуть в SCHEDULED, следующий тик добьёт.
             if flow.pending:
                 await sched_repo.release(post_id)
-                return
+                return True
             # Все каналы терминально-успешны → DONE; есть упавший (после потолка) → FAILED.
             success = all(o.status in _SUCCESS for o in flow.outcomes)
             await sched_repo.finalize(post_id, success=success)
             await self._cleanup_checkpoints(session, post.profile_id, pubid)
+            return True
 
     def _ceiling_step(
         self,

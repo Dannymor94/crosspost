@@ -108,3 +108,121 @@ UI показывает нейтральное состояние, без зел
 
 Точное подтверждение для VK вернётся после живого smoke владельца в фазе 3,
 в рамках T-502 (реальные квитанции); новые DOM-селекторы/форматы ответов не угадываются.
+
+## 2026-11-24 — Crosspost UX 2.0, Web first, Telegram later
+
+Владелец согласовал направление UX 2.0 и включение будущего Telegram-бота, но не его текущую реализацию. Единый backend/БД/планировщик, разделение admin/client, mobile-first, общая дизайн-система, модульность без обязательного переписывания frontend. Критические инварианты до UI-функций: server-side moderation, durable request idempotency, timezone contract, сохранность черновиков. T-212 не разблокируется; T-209 сохраняется. Telegram Companion и optional Mini App только после основного Web и отдельного согласования, те же права и guards. Детали и критерии: [UX_ROADMAP.md](UX_ROADMAP.md), [UX_CONTRACTS.md](UX_CONTRACTS.md), [UX_ACCEPTANCE.md](UX_ACCEPTANCE.md). Цвета, внутренние persistence/time миграции, индивидуальные тексты и расширения API уточняются в своих задачах; production gates не меняются.
+
+## T-215 — moderation admission and cancellation (draft decision)
+
+Модерация проверяется при допуске клиентского запроса; изменение настройки не является механизмом отзыва уже допущенного запроса или ранее запланированных постов. Это явное ограничение, требует принятия владельцем/QA; ретроактивный режим не реализован. Пока модерация включена, прямые send/retry/import/PATCH запрещены. Pending не редактируется даже администратором; отклонить/создать заново. Cancel и scheduler claim конкурируют по статусу; сохраняем CANCELLED и медиа. Состояние клиента читается с profile-scoped GET, изменение admin-only. После claim исполнитель перечитывает контент. Не меняем политику T-212.
+
+## UX-01 R3 — предлагаемая упаковка поставки (draft, 2026-11-27)
+
+Сохранить проверенный source/test tree целиком в отдельном delivery-кандидате, поскольку T-215–218 пересекаются в горячих точках. Не выдавать validation APPROVE за delivery approval. Способ поставки (единая упаковка или последовательные PR) требует решения владельца перед merge; исходные ветки сохранены. Открытые продуктовые решения, mandatory rollout, auth/ops/live gates не отменены. [UX01_DELIVERY.md](UX01_DELIVERY.md).
+
+## UX-02 — совместимость с UX-01 R3 (visual rehearsal)
+
+Не возвращаем устаревший frontend из старого visual preview. Переносим только scoped CSS/theme и оформление хостов на текущую delivery основу. До согласования delivery и полного допуска UX-02 это изолированная репетиция; без новых маршрутов или операций. UX-03 будет использовать существующие функции и явные роли, не выдумывать показатели или экраны.
+
+## T-510 — host-controlled navigation (draft)
+
+Role-specific menus use existing views and a single draft leave guard. Mobile admin overflow goes through «Ещё»; client exposes real schedule, not unfinished unified history. No new backend permission or synthetic counters. Keep current editor entry and prior guards; browser history and complete gate remain separate.
+
+### T-510 history contract (draft)
+
+Same-document History API state contains opaque epoch, index and allowlisted screen only, no profile/account or content. Profile changes and logout invalidate prior history scope. Rejected back/forward restores previous entry without unmounting editor; external-document leave remains browser beforeunload. Reload defaults to existing editor for recovery. Not a substitute for server auth revocation T-406.
+
+### T-510 overview read model (draft)
+
+Reuse existing profile-scoped scheduled GET and timezone GET; do not aggregate histories or reorder mixed legacy/canonical rows. Counts describe only active scheduled/pending rows. Shared read-only helper validates results and fences stale responses; no new API.
+
+## T-511 — approximate preview contract (draft)
+
+Local presentation derives from current editor values and confirmed eligible targets, never mutates them or claims external rendering parity. Text via textContent, no raw media URL, no additional API or required step before send. Existing R3 guards stay authoritative.
+
+## T-512 — calendar grouping (draft)
+
+Canonical schedule rows grouped by profile-zone calendar day; date-only navigation uses UTC civil-date arithmetic rather than elapsed 24h local time. Legacy wall times and malformed/zone-unavailable rows explicitly separate. Read model preserves server input ordering within each day; no migration, scheduler, or action contract changes.
+
+### T-512 calendar UI (draft)
+
+The shared calendar reads only the existing profile schedule projection. Existing management forms remain authoritative; no new scheduling write or automatic date prefill. Missing zone and legacy rows stay unplaced. All dates in the month/week grid are civil days in the profile zone.
+
+## T-513 history first slice (draft)
+
+Use persisted FK-backed scheduled/publication rows only; no operation ledger-only history until profile-incarnation fence/retention. Cursor orders creation timestamp (normalized SQLite milliseconds), source and unique source key; stable across equal times, not a snapshot of concurrent inserts. No fabricated immediate text, raw error, external link or media path. Aggregate observed outcomes must not imply a complete receipt. No new retry or write. Full C5 coverage remains open.
+
+### T-513 history UI contract (draft)
+
+Never label observed aggregate DONE as confirmed whole post. Per-target results are persisted observations; unknown status fails closed. Search explicitly limited to loaded pages; no raw diagnostics/links/retry. History fetch aborts on unmount/scope changes; errors never replace a failed read with empty success.
+
+## T-515 status presentation (draft)
+
+No new connection API or authorization. Client projection uses existing scoped GET; text-only guide titles and no tokens/fields/links. Banned and unknown do not offer ordinary admin mutation controls in this UI; explicit operator remediation requires separate policy. No automatic check or retry. Existing wizard remains authoritative for supported states.
+
+### T-512 safe calendar move (draft)
+
+Separate POST move from existing legacy PATCH/failed rewind. Explicit old canonical instant, wall time and zone; under BEGIN IMMEDIATE read profile policy and configured zone, reject ambiguous/gap/past and CAS scheduled-only row. No automatic retry. Legacy times and pending/failed/executing rows not movable via this endpoint; unchanged existing flows are separate.
+
+### Calendar date intent (draft)
+
+User explicitly picks civil day and time. Only ephemeral profile-scoped editor suggestion, not history/storage or publication. Client applies through existing draft save; admin prefill only in schedule modal after matching configured zone and existing send guards. Existing R3 admission remains authoritative; admin modal persistence limitation remains open.
+
+### T-511 selection toolbar (draft)
+
+Bulk select is explicit, never invoked on media/target refresh. Only current ready/eligible list, preserve existing intersection and draft fences. No new send/retry or API. Unavailable count and excluded selections visible. No fabricated capability limits.
+
+### T-513 history search (draft)
+
+Search by saved post text and stored channel code, case-sensitive literal substring via SQLite instr. Filter at query/group level before paging; retain full observed result group. Search body rather than URL, cursor hash binds scope/filter (not authorization). No raw diagnostics, secret fields, backfill, or write. Immediate missing text remains unknown.
+
+### History search UI (draft)
+
+Explicit submit; server results replace loaded-only local filtering. Filter and query changes invalidate prior cursor and render state. Search is literal and case-sensitive, no attempt to infer absent immediate text.
+
+### T-516 text-only reuse preparation (draft)
+
+Reuse existing authorized history text only, not a new saved template store or media library. Intent is profile-scoped in memory, cleared by navigation/context reset, explicit apply only to ready empty draft; no new publication side effect. T-405 still blocks durable library policy.
+
+### T-401 client help (draft)
+
+Complement #49 operator runbook without duplicating it. Show only current available flows and no fabricated contact link, invitation or credential collection. Navigation uses existing dirty-draft guards; public login instructions are static, not an auth feature.
+
+
+## 2026-11-28 — T-409 all-device logout (draft)
+
+MVP logout uses the T-406 generation CAS, not a second revocation ledger. An acknowledged logout invalidates that account's current generation on every device and any outstanding recovery token. Replayed stale logout cannot advance the new generation. This does not cancel already admitted operations. Independent QA and final integration remain required.
+
+## 2026-11-27 — T-407 invitation first delivery candidate
+
+Only a newly created unique profile may be invited; no adoption of existing profiles in this slice.
+A single slot per profile stores a SHA-256 digest of 32 random bytes encoded URL-safe,
+expiry (24h) and consumption; replacement/revocation invalidates the previous capability.
+Issue and redeem use one writer transaction including the audit event. The API binds CLIENT and
+profile server-side. Legacy administrator/CLI account creation remains operator-only; if an account
+already exists for the invitation profile, redemption refuses. No global legacy profile uniqueness
+change. The migration is stacked after T-304; not approved for release. Default-disabled feature flag
+until T-409, independent QA and owner onboarding approval. Links use fragments, never query strings.
+
+
+
+## 2026-11-22 — T-302: TLS-терминация Caddy и граница доверия proxy headers
+
+Единственный публичный вход production — Caddy на TCP 80 (ACME/redirect) и 443 (TLS);
+прокси передаёт все пути без rewrite во внутренний FastAPI. Caddy не имеет томов
+runtime/media и не включает access logs, поскольку `/public-media/{token}` — bearer URL.
+В контейнере Uvicorn raw access logs также отключены. Caddy адресован выделенным
+IP `${CROSSPOST_PROXY_IP}` в Compose bridge `${CROSSPOST_PROXY_SUBNET}`;
+приложению резервируется другой IP `${CROSSPOST_APP_IP}` (CI R1 устранил коллизию);
+только этот IP входит в `FORWARDED_ALLOW_IPS`. Произвольные `X-Forwarded-*`
+от клиента не доверяются ни Caddy, ни Uvicorn. Это договор для T-409 IP rate limit;
+на внешнем CDN/другом reverse-proxy нужна отдельная архитектурная ревизия.
+
+Compose выводит `INSTAGRAM_PUBLIC_BASE_URL=https://${CROSSPOST_DOMAIN}` из домена
+Caddy, чтобы исключить несовпадение origin; адаптер отдельно отвергает HTTP,
+локальные/частные IP и URL с userinfo, path, query или fragment. На VPS требуются
+публичные DNS A/AAAA, сертификат, реальный curl/Meta fetch и отдельный T-409
+Secure-cookie gate. Пока изменения стековые к T-301, `main` не меняется.
+
+

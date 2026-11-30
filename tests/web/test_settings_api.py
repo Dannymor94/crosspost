@@ -114,3 +114,19 @@ async def test_admin_put_toggles_and_persists(app, seed):
         assert (await c.get("/api/settings/browser")).json() == {"headless": False}
     finally:
         await c.aclose()
+
+
+async def test_browser_setting_rechecks_owner_session(app, seed, monkeypatch, tmp_path):
+    from fastapi import HTTPException
+
+    async def denied(_session, _admin):
+        raise HTTPException(409, "Сеанс изменился")
+
+    c = await _login(app, "admin", "adminpass")
+    try:
+        monkeypatch.setattr(settings, "acquire_admin_fence", denied)
+        response = await c.put("/api/settings/browser", json={"headless": True})
+        assert response.status_code == 409
+        assert not (tmp_path / "settings.json").exists()
+    finally:
+        await c.aclose()

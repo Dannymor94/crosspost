@@ -9,25 +9,28 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 
-from crosspost.auth.passwords import verify_password
+from crosspost.auth.passwords import hash_password
 from crosspost.auth.sessions import sign_recovery_token
 from crosspost.db.log_repo import LogRepository
-from crosspost.db.models import Role
-from crosspost.web.deps import AdminUser, RepoDep, SessionDep, UserRepoDep
+from crosspost.db.models import Log, Role, User
+from crosspost.web.auth_guard import begin_owner_step_up, production_mode
+from crosspost.web.deps import AdminUser, SessionDep, UserRepoDep
+from crosspost.web.private_routes import PrivateRoute
+from crosspost.web.session_fence import acquire_admission_fence, admission_identity
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/api/users", tags=["users"])
+router = APIRouter(prefix="/api/users", tags=["users"], route_class=PrivateRoute)
 
 _MIN_PASSWORD = 6
 
 
 class ClientCreate(BaseModel):
-    login: str
-    password: str
+    login: str = Field(max_length=64)
+    password: str = Field(max_length=256)
     profile_id: int
 
     @field_validator("login")
@@ -62,6 +65,7 @@ class RecoveryTokenOut(BaseModel):
 
 class RecoveryIssueBody(BaseModel):
     admin_password: str = Field(min_length=1, max_length=256)
+    mfa_code: str = Field(default="", max_length=64)
 
 
 @router.get("", response_model=list[UserOut])
@@ -72,22 +76,39 @@ async def list_clients(_: AdminUser, users: UserRepoDep) -> list[UserOut]:
 @router.post("", response_model=UserOut, status_code=201)
 async def create_client(
     body: ClientCreate,
-    _: AdminUser,
-    users: UserRepoDep,
-    repo: RepoDep,
+    admin: AdminUser,
+    session: SessionDep,
 ) -> UserOut:
     """Создать client-аккаунт с привязкой к существующему профилю."""
-    if await repo.get_profile(body.profile_id) is None:
-        raise HTTPException(status_code=404, detail="Профиль не найден")
-    if await users.get_by_login(body.login) is not None:
-        raise HTTPException(status_code=409, detail=f"Логин '{body.login}' уже занят")
+    if production_mode() and len(body.password) < 12:
+        raise HTTPException(422, "Пароль должен содержать не менее 12 символов")
+    identity = await admission_identity(session, admin, body.profile_id)
+    password_hash = await asyncio.to_thread(hash_password, body.password)
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
+    user = User(
+        login=body.login,
+        password_hash=password_hash,
+        role=Role.CLIENT,
+        profile_id=body.profile_id,
+    )
     try:
-        user = await users.create_user(
-            body.login, body.password, role=Role.CLIENT, profile_id=body.profile_id
+        session.add(user)
+        await session.flush()
+        session.add(
+            Log(
+                profile_id=body.profile_id,
+                channel="account",
+                level="INFO",
+                message=f"client_created actor_id={identity.actor_id} user_id={user.id}",
+            )
         )
-    except IntegrityError as exc:  # гонка по unique(login)
+        result = UserOut.model_validate(user)
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
         raise HTTPException(status_code=409, detail="Логин уже занят") from exc
-    return UserOut.model_validate(user)
+    return result
 
 
 @router.post("/{user_id}/recovery-token", response_model=RecoveryTokenOut)
@@ -95,15 +116,15 @@ async def issue_recovery_token(
     user_id: int,
     body: RecoveryIssueBody,
     admin: AdminUser,
-    users: UserRepoDep,
     session: SessionDep,
     response: Response,
+    request: Request,
 ) -> RecoveryTokenOut:
     """Только владелец выдаёт токен клиенту; пароль и сам токен не пишутся в журнал."""
-    if not await asyncio.to_thread(verify_password, body.admin_password, admin.password_hash):
-        raise HTTPException(status_code=403, detail="Повторно подтвердите пароль администратора")
-    user = await users.get_by_id(user_id)
+    await begin_owner_step_up(request, session, admin, body.admin_password, body.mfa_code)
+    user = await session.get(User, user_id)
     if user is None or user.role != Role.CLIENT or user.profile_id is None:
+        await session.rollback()
         raise HTTPException(status_code=404, detail="Клиент не найден")
     token = sign_recovery_token(user.id, generation=user.session_generation)
     await LogRepository(session).add(

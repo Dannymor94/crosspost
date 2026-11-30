@@ -18,6 +18,7 @@ from crosspost.db.models import ChannelTarget, CredentialKind
 from crosspost.db.target_repo import ChannelTargetRepository
 from crosspost.db.vault import get_vault
 from crosspost.web.deps import RepoDep, SessionDep, require_admin
+from crosspost.web.live_gate import require_operator_connections
 
 router = APIRouter()
 
@@ -25,7 +26,7 @@ _TTL = 600  # 10 min
 _DIALOG_CACHE: dict[int, tuple[float, list]] = {}  # pid → (ts, items)
 _TOPIC_CACHE: dict[tuple, tuple[float, list]] = {}  # (pid, target_value) → (ts, items)
 
-_ADMIN_DEP = [Depends(require_admin)]
+_ADMIN_DEP = [Depends(require_admin), Depends(require_operator_connections)]
 
 
 # ── Client builder ────────────────────────────────────────────────────────────

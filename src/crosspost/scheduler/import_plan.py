@@ -22,6 +22,7 @@ import csv
 import io
 import os
 import re
+import zipfile
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Literal
@@ -199,9 +200,22 @@ def _parse_time(value: object) -> time | None:
 
 # ── Парсинг таблицы (CSV / XLSX) ──────────────────────────────────────────────
 
+TABLE_MAX_BYTES = 5 * 1024 * 1024
+TABLE_MAX_ROWS = 2001  # header + 2000 data rows, including blank physical rows
+TABLE_MAX_COLUMNS = 128
+_XLSX_MAX_UNCOMPRESSED_BYTES = 32 * 1024 * 1024
+_XLSX_MAX_MEMBERS = 256
+
+
+def _check_table_row(row_number: int, width: int) -> None:
+    if row_number > TABLE_MAX_ROWS or width > TABLE_MAX_COLUMNS:
+        raise PlanImportError("Таблица превышает лимит строк или столбцов.")
+
 
 def _read_rows(data: bytes, filename: str) -> list[list]:
     """Байты таблицы → сырые строки. Формат выбирается по расширению filename."""
+    if len(data) > TABLE_MAX_BYTES:
+        raise PlanImportError("Размер таблицы превышает 5 МиБ.")
     name = (filename or "").lower()
     if name.endswith(".csv"):
         return _read_csv(data)
@@ -296,18 +310,47 @@ def _read_csv(data: bytes) -> list[list]:
     sample = text[:2048]
     delimiter = ";" if sample.count(";") > sample.count(",") else ","
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-    return [row for row in reader if any((c or "").strip() for c in row)]
+    rows: list[list] = []
+    try:
+        for index, row in enumerate(reader, start=1):
+            _check_table_row(index, len(row))
+            if any((c or "").strip() for c in row):
+                rows.append(row)
+    except csv.Error as exc:
+        raise PlanImportError("Некорректная или слишком большая ячейка CSV.") from exc
+    return rows
 
 
 def _read_xlsx(data: bytes) -> list[list]:
     from openpyxl import load_workbook  # локальный импорт — тяжёлая зависимость
 
-    wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-    ws = wb.active
-    rows = [list(r) for r in ws.iter_rows(values_only=True)]
-    wb.close()
-    # Отбрасываем полностью пустые строки.
-    return [r for r in rows if any(c is not None and str(c).strip() for c in r)]
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            members = archive.infolist()
+            if (
+                len(members) > _XLSX_MAX_MEMBERS
+                or sum(member.file_size for member in members) > _XLSX_MAX_UNCOMPRESSED_BYTES
+            ):
+                raise PlanImportError("Распакованная таблица превышает допустимый размер.")
+        wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True, keep_links=False)
+        try:
+            ws = wb.active
+            if ws is None:
+                raise PlanImportError("Таблица не содержит листов.")
+            # Ignore untrusted dimension metadata, check the actual streamed rows.
+            ws.reset_dimensions()
+            rows: list[list] = []
+            for index, row in enumerate(ws.iter_rows(values_only=True), start=1):
+                _check_table_row(index, len(row))
+                if any(c is not None and str(c).strip() for c in row):
+                    rows.append(list(row))
+            return rows
+        finally:
+            wb.close()
+    except PlanImportError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — untrusted workbook parser errors
+        raise PlanImportError("Некорректный файл XLSX.") from exc
 
 
 # ── Правило раскидки по времени ───────────────────────────────────────────────

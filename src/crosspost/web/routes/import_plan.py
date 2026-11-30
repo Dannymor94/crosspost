@@ -11,9 +11,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -22,6 +25,7 @@ from crosspost.channels.validators import VALIDATORS
 from crosspost.content.canonical import ContentType
 from crosspost.content.capabilities import supports
 from crosspost.db.models import ConnectionState
+from crosspost.db.operation_repo import OperationConflict, OperationRepository
 from crosspost.db.profile_repo import ProfileRepository
 from crosspost.db.publication_repo import PublicationRepository
 from crosspost.db.settings_repo import ProfileSettingsRepository
@@ -30,8 +34,10 @@ from crosspost.db.vault import get_vault
 from crosspost.orchestrator.publish_service import selections_from_stored
 from crosspost.orchestrator.task import new_publication_id
 from crosspost.scheduler.import_plan import (
+    TABLE_MAX_BYTES,
     ImportReport,
     PlanImportError,
+    ResolvedRow,
     RowProblem,
     analyze_headers,
     build_plan,
@@ -41,8 +47,18 @@ from crosspost.scheduler.import_plan import (
 )
 from crosspost.scheduler.media_sources import MediaSourceError, fetch_media
 from crosspost.scheduler.remote_table import RemoteTableError, fetch_sheet_csv
+from crosspost.scheduler.schedule_time import wall_candidates
 from crosspost.web import media as media_store
-from crosspost.web.deps import SessionDep, require_profile_access
+from crosspost.web.auth_guard import production_mode
+from crosspost.web.deps import CurrentUser, SessionDep, require_profile_access
+from crosspost.web.moderation import require_unmoderated_action
+from crosspost.web.operation_admission import immediate_fingerprint, operation_conflict
+from crosspost.web.session_fence import acquire_admission_fence, admission_identity
+from crosspost.web.source_gate import (
+    check_content_sources,
+    external_sources_allowed,
+    require_external_sources,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["import"], dependencies=[Depends(require_profile_access)])
@@ -74,6 +90,7 @@ class PreviewOut(BaseModel):
     unmatched_files: list[str]
     resolved_count: int
     problem_count: int
+    schedule_zone: str | None = None
     # Фолбэк распознавания колонок: если обязательная колонка не угадана,
     # превью НЕ падает — просит сопоставить руками (маппинг колонка→поле).
     needs_mapping: bool = False
@@ -151,13 +168,17 @@ async def _load_table_bytes(table: UploadFile | None, sheet_url: str | None) -> 
             status_code=422, detail="Выберите один источник: файл ИЛИ ссылку на таблицу."
         )
     if has_link:
+        require_external_sources()
         try:
             data = await fetch_sheet_csv(sheet_url.strip())  # type: ignore[union-attr]
         except RemoteTableError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return data, "plan.csv"
-    if has_file:
-        return await table.read(), (table.filename or "plan.csv")  # type: ignore[union-attr]
+    if has_file and table is not None:
+        data = await table.read(TABLE_MAX_BYTES + 1)
+        if len(data) > TABLE_MAX_BYTES:
+            raise HTTPException(413, "Размер таблицы превышает 5 МиБ.")
+        return data, table.filename or "plan.csv"
     raise HTTPException(status_code=422, detail="Приложите таблицу или дайте ссылку на неё.")
 
 
@@ -195,7 +216,7 @@ def _needs_mapping_preview(headers: list[str], detected_idx: dict[str, int], mis
     )
 
 
-def _to_preview(report: ImportReport) -> PreviewOut:
+def _to_preview(report: ImportReport, zone: ZoneInfo | None = None) -> PreviewOut:
     return PreviewOut(
         resolved=[
             ResolvedOut(
@@ -220,7 +241,43 @@ def _to_preview(report: ImportReport) -> PreviewOut:
         unmatched_files=report.unmatched_files,
         resolved_count=report.matched_count,
         problem_count=len(report.problems),
+        schedule_zone=zone.key if zone is not None else None,
     )
+
+
+async def _import_zone(
+    settings: ProfileSettingsRepository, requested: str | None
+) -> ZoneInfo | None:
+    """Legacy requests remain compatible; explicit imports pin a configured zone."""
+    if requested is None:
+        return None
+    configured = await settings.get_schedule_timezone()
+    if configured is None or requested != configured:
+        raise HTTPException(status_code=409, detail="Часовой пояс изменился или не настроен")
+    try:
+        return ZoneInfo(configured)
+    except (ValueError, ZoneInfoNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail="Некорректный часовой пояс IANA") from exc
+
+
+def _resolve_import_times(report: ImportReport, zone: ZoneInfo, now: datetime) -> None:
+    """Resolve before any media writes; invalid rows never enter the schedule."""
+    valid = []
+    for row in report.resolved:
+        try:
+            candidates = wall_candidates(row.scheduled_at, zone)
+        except (ValueError, OverflowError):
+            candidates = ()
+        if len(candidates) != 1:
+            reason = "Неоднозначное или несуществующее местное время"
+        elif candidates[0] <= now:
+            reason = "Время публикации уже прошло"
+        else:
+            row.scheduled_at = candidates[0]
+            valid.append(row)
+            continue
+        report.problems.append(RowProblem(row.row_number, row.file, reason))
+    report.resolved = sorted(valid, key=lambda row: row.scheduled_at)
 
 
 def _basename_lower(name: str) -> str:
@@ -234,6 +291,7 @@ async def _validate_channels(
     content_type: str,
     *,
     session,
+    seed_legacy: bool = True,
 ) -> None:
     """Проверка выбора на уровне ЦЕЛИ (мультицели): канал enabled/live/поддерживает,
     а для needs_target — выбранная цель существует (или, для legacy-выбора без
@@ -269,7 +327,7 @@ async def _validate_channels(
                 target = None
             if target is None or target.channel != ch:
                 raise HTTPException(status_code=422, detail=f"'{ch}': выбранная цель не найдена")
-        elif not await trepo.list_targets(ch):
+        elif not await trepo.list_targets(ch, seed_legacy=seed_legacy):
             raise HTTPException(
                 status_code=422,
                 detail=f"'{ch}': укажите «{v.target_label.lower()}» в настройках",
@@ -283,6 +341,7 @@ async def _validate_channels(
 async def import_preview(
     profile_id: int,
     session: SessionDep,
+    user: CurrentUser,
     table: UploadFile | None = File(None),  # noqa: B008
     sheet_url: str | None = Form(None),  # альтернатива файлу: ссылка на Google Таблицу
     filenames: str = Form(...),  # JSON list[str] — имена будущих картинок
@@ -292,6 +351,7 @@ async def import_preview(
     interval_n: int = Form(1),  # шаг для every_n_days
     weekdays_csv: str | None = Form(None),  # для weekly: '0,2,4' (пн,ср,пт)
     column_mapping: str | None = Form(None),  # JSON {logical: заголовок} — ручной маппинг
+    schedule_zone: str | None = Form(None),
 ) -> PreviewOut:
     """Stateless превью: таблица + имена картинок → отчёт связывания без записи в БД.
 
@@ -310,10 +370,12 @@ async def import_preview(
     if not isinstance(file_list, list):
         raise HTTPException(status_code=422, detail="filenames: ожидается JSON-массив строк")
 
+    explicit_mapping = _parse_mapping(column_mapping)
+    identity = await admission_identity(session, user, profile_id) if explicit_mapping else None
     data, filename = await _load_table_bytes(table, sheet_url)
 
     settings = ProfileSettingsRepository(session, profile_id=profile_id)
-    explicit_mapping = _parse_mapping(column_mapping)
+    zone = await _import_zone(settings, schedule_zone)
     mapping = explicit_mapping or await settings.get_column_mapping()
 
     # Распознавание колонок с фолбэком — без падения.
@@ -333,19 +395,39 @@ async def import_preview(
         interval_n=interval_n,
         weekdays_csv=weekdays_csv,
     )
-    folder = await settings.get_media_folder()
+    folder = await settings.get_media_folder() if external_sources_allowed() else ""
     report = build_plan(rows, file_list, rule, folder_configured=bool(folder))
+    if zone is not None:
+        _resolve_import_times(report, zone, datetime.now(UTC))
 
-    # Явно присланный рабочий маппинг запоминаем для профиля.
-    if explicit_mapping:
+    # The preview writes only a valid explicit mapping, fenced against revocation.
+    if identity is not None:
+        await session.rollback()
+        await acquire_admission_fence(session, identity)
         await settings.set_column_mapping(explicit_mapping)
-    return _to_preview(report)
+    return _to_preview(report, zone)
 
 
-@router.post("/api/profiles/{profile_id}/import/commit", response_model=CommitOut)
+def bulk_import_allowed() -> bool:
+    # Production still denies external sources and requires the protected local path.
+    production_mode()
+    return True
+
+
+def require_bulk_import() -> None:
+    if not bulk_import_allowed():
+        raise HTTPException(503, "Массовое планирование отключено. Используйте редактор поста.")
+
+
+@router.post(
+    "/api/profiles/{profile_id}/import/commit",
+    response_model=CommitOut,
+    dependencies=[Depends(require_bulk_import)],
+)
 async def import_commit(
     profile_id: int,
     session: SessionDep,
+    user: CurrentUser,
     table: UploadFile | None = File(None),  # noqa: B008
     sheet_url: str | None = Form(None),  # альтернатива файлу: ссылка на Google Таблицу
     media: list[UploadFile] = File(default=[]),  # noqa: B008
@@ -357,6 +439,7 @@ async def import_commit(
     interval_n: int = Form(1),  # шаг для every_n_days
     weekdays_csv: str | None = Form(None),  # для weekly: '0,2,4' (пн,ср,пт)
     column_mapping: str | None = Form(None),  # JSON {logical: заголовок} — ручной маппинг
+    schedule_zone: str | None = Form(None),
 ) -> CommitOut:
     """Создать ScheduledPost на каждую строку плана (без исполнения).
 
@@ -375,22 +458,32 @@ async def import_commit(
     profile_repo = ProfileRepository(session, vault=get_vault())
     pub_repo = PublicationRepository(session, profile_id=profile_id)
 
-    if await profile_repo.get_profile(profile_id) is None:
-        raise HTTPException(status_code=404, detail="Profile not found")
+    identity = await admission_identity(session, user, profile_id)
+    protected = production_mode()
+    if protected and schedule_zone is None:
+        raise HTTPException(422, "Для импорта укажите часовой пояс профиля")
 
-    await _validate_channels(profile_repo, profile_id, channel_list, content_type, session=session)
+    await require_unmoderated_action(user, session, profile_id)
+    await _validate_channels(
+        profile_repo,
+        profile_id,
+        channel_list,
+        content_type,
+        session=session,
+        seed_legacy=not protected,
+    )
 
     data, filename = await _load_table_bytes(table, sheet_url)
     settings = ProfileSettingsRepository(session, profile_id=profile_id)
+    zone = await _import_zone(settings, schedule_zone)
     explicit_mapping = _parse_mapping(column_mapping)
     mapping = explicit_mapping or await settings.get_column_mapping()
     rows = _parse_table_or_422(data, filename, mapping=mapping)
-    if explicit_mapping:
-        await settings.set_column_mapping(explicit_mapping)
-
     # Индекс загруженных файлов: lower(basename) → UploadFile
     real_media = [f for f in (media or []) if getattr(f, "filename", None)]
     available_names = [f.filename for f in real_media if f.filename]  # имена для build_plan
+    if protected and len(real_media) > 200:
+        raise HTTPException(413, "За один импорт можно загрузить не более 200 файлов.")
     media_by_basename: dict[str, UploadFile] = {}
     for f in real_media:
         media_by_basename.setdefault(_basename_lower(f.filename or ""), f)
@@ -402,12 +495,64 @@ async def import_commit(
         interval_n=interval_n,
         weekdays_csv=weekdays_csv,
     )
-    folder = await settings.get_media_folder()
+    folder = await settings.get_media_folder() if external_sources_allowed() else ""
     report = build_plan(rows, available_names, rule, folder_configured=bool(folder))
+    if zone is not None:
+        _resolve_import_times(report, zone, datetime.now(UTC))
+
+    if not external_sources_allowed():
+        for row in report.resolved:
+            if row.media_source not in ("", "upload"):
+                require_external_sources()
+            check_content_sources(
+                "", row.article_text or (row.text if content_type == "article" else "")
+            )
+    if protected:
+        # Count actual copies, not unique uploads: the same file may appear in many rows.
+        staged_bytes = 0
+        for row in report.resolved:
+            if row.media_source == "upload":
+                upload = media_by_basename.get(_basename_lower(row.file))
+                if upload is not None:
+                    if upload.size is None or upload.size < 0:
+                        raise HTTPException(422, "Не удалось определить размер файла.")
+                    staged_bytes += upload.size
+                    if staged_bytes > 512 * 1024 * 1024:
+                        raise HTTPException(413, "Объём медиа одного импорта превышает 512 МиБ.")
+
+    # The protected key depends on exact submitted data and profile incarnation,
+    # not a browser session or mutable stored defaults. Re-login cannot re-admit it.
+    operation_key = None
+    fingerprint = None
+    operation_repo = OperationRepository(session, actor_id=user.id, profile_id=profile_id)
+    if protected:
+        fingerprint = await immediate_fingerprint(
+            {
+                "table_sha256": hashlib.sha256(data).hexdigest(),
+                "table_name": filename,
+                "channels": channel_list,
+                "content_type": content_type,
+                "start_date": start_date,
+                "times_csv": times_csv,
+                "interval": interval,
+                "interval_n": interval_n,
+                "weekdays_csv": weekdays_csv,
+                "column_mapping": explicit_mapping,
+                "schedule_zone": schedule_zone,
+            },
+            real_media,
+            kind="bulk_import",
+        )
+        material = (
+            f"bulk-import-v1:{profile_id}:{identity.profile_created_at.isoformat()}:{fingerprint}"
+        )
+        operation_key = hashlib.sha256(material.encode()).hexdigest()[:32]
+        if await operation_repo.exists(operation_key):
+            raise operation_conflict()
 
     problems: list[RowProblem] = list(report.problems)
     commit_warnings: list[RowProblem] = list(report.warnings)
-    created = 0
+    prepared: list[tuple[ResolvedRow, list[str]]] = []
 
     for rrow in report.resolved:
         saved_paths: list[str] = []
@@ -425,7 +570,10 @@ async def import_commit(
                     )
                 else:
                     await upload.seek(0)
-                    saved_paths = await media_store.save_uploads([upload], key)
+                    try:
+                        saved_paths = await media_store.save_uploads([upload], key)
+                    except media_store.MediaUploadError as exc:
+                        raise HTTPException(422, str(exc)) from exc
             elif rrow.media_source:
                 # Внешний источник (папка/http/Яндекс.Диск) — скачиваем/читаем сейчас.
                 try:
@@ -473,18 +621,64 @@ async def import_commit(
         if _skip:
             continue
 
+        prepared.append((rrow, saved_paths))
+
+    # File preparation is outside the writer transaction. The database batch,
+    # mapping and durable operation receipt commit together or roll back together.
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
+    await require_unmoderated_action(user, session, profile_id)
+    await _validate_channels(
+        profile_repo,
+        profile_id,
+        channel_list,
+        content_type,
+        session=session,
+        seed_legacy=False,
+    )
+    if await _import_zone(settings, schedule_zone) != zone:
+        raise HTTPException(409, "Часовой пояс изменился")
+    if not explicit_mapping and await settings.get_column_mapping() != mapping:
+        raise HTTPException(409, "Сопоставление колонок изменилось. Повторите предпросмотр.")
+    reservation = None
+    if operation_key is not None:
+        assert fingerprint is not None
+        try:
+            reservation = await operation_repo.reserve(
+                operation_key, kind="bulk_import", fingerprint=fingerprint, commit=False
+            )
+        except OperationConflict as exc:
+            raise operation_conflict() from exc
+        if not reservation.acquired:
+            await session.rollback()
+            raise operation_conflict()
+    if explicit_mapping:
+        await settings.set_column_mapping(explicit_mapping, commit=False)
+    created = 0
+    for rrow, saved_paths in prepared:
+        if zone is not None and rrow.scheduled_at <= datetime.now(UTC):
+            problems.append(RowProblem(rrow.row_number, rrow.file, "Время публикации уже прошло"))
+            continue
+        utc_time = rrow.scheduled_at.replace(tzinfo=None) if zone is not None else None
+        wall = (
+            rrow.scheduled_at.astimezone().replace(tzinfo=None)
+            if zone is not None
+            else rrow.scheduled_at
+        )
         await pub_repo.create_scheduled(
             content_type=content_type,
             text=rrow.text,
             title=None,
             media_paths=saved_paths,
             channels=channel_list,
-            scheduled_at=rrow.scheduled_at,
+            scheduled_at=wall,
+            scheduled_at_utc=utc_time,
             article_text=rrow.article_text or None,
+            commit=False,
         )
         created += 1
 
-    return CommitOut(
+    result = CommitOut(
         created=created,
         problems=[
             ProblemOut(row_number=p.row_number, file=p.file, reason=p.reason) for p in problems
@@ -495,6 +689,13 @@ async def import_commit(
         ],
         skipped_count=len(problems),
     )
+    if reservation is not None:
+        await operation_repo.finish(
+            reservation.publication_id, [{"status": "bulk_scheduled", "created": str(created)}]
+        )
+    else:
+        await session.commit()
+    return result
 
 
 @router.get("/api/profiles/{profile_id}/import/settings", response_model=SettingsOut)
@@ -502,22 +703,28 @@ async def get_import_settings(profile_id: int, session: SessionDep) -> SettingsO
     """Настройки импорта профиля: папка-источник картинок + сохранённый маппинг колонок."""
     settings = ProfileSettingsRepository(session, profile_id=profile_id)
     return SettingsOut(
-        media_folder=await settings.get_media_folder(),
+        media_folder=await settings.get_media_folder() if external_sources_allowed() else "",
         column_mapping=await settings.get_column_mapping(),
     )
 
 
 @router.put("/api/profiles/{profile_id}/import/settings", response_model=SettingsOut)
 async def put_import_settings(
-    profile_id: int, session: SessionDep, body: SettingsIn
+    profile_id: int, session: SessionDep, user: CurrentUser, body: SettingsIn
 ) -> SettingsOut:
-    """Сохранить настройки импорта (папка и/или маппинг). Не заданные поля не трогаем."""
+    """Сохранить настройки импорта атомарно, с проверкой текущего сеанса."""
+    identity = await admission_identity(session, user, profile_id)
+    if body.media_folder is not None and body.media_folder.strip():
+        require_external_sources()
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
     settings = ProfileSettingsRepository(session, profile_id=profile_id)
     if body.media_folder is not None:
-        await settings.set_media_folder(body.media_folder.strip())
+        await settings.set_media_folder(body.media_folder.strip(), commit=False)
     if body.column_mapping is not None:
-        await settings.set_column_mapping(body.column_mapping)
+        await settings.set_column_mapping(body.column_mapping, commit=False)
+    await session.commit()
     return SettingsOut(
-        media_folder=await settings.get_media_folder(),
+        media_folder=await settings.get_media_folder() if external_sources_allowed() else "",
         column_mapping=await settings.get_column_mapping(),
     )

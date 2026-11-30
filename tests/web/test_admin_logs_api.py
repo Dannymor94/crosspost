@@ -246,3 +246,32 @@ async def test_screenshot_client_forbidden(app, seed):
         assert r.status_code == 403
     finally:
         await c.aclose()
+
+
+async def test_screenshot_confined_to_png_root(app, seed, factory, tmp_path, monkeypatch):
+    root = tmp_path / "screenshots"
+    root.mkdir()
+    monkeypatch.setenv("SCREENSHOT_DIR", str(root))
+    inside = root / "valid.png"
+    outside = tmp_path / "outside.png"
+    inside.write_bytes(b"synthetic PNG")
+    outside.write_bytes(b"outside")
+    link = root / "escape.png"
+    link.symlink_to(outside)
+    other = root / "active.html"
+    other.write_text("<html>synthetic</html>")
+    c = await _login(app, "admin", "adminpass")
+    try:
+        for path, status in [(inside, 200), (outside, 404), (link, 404), (other, 404)]:
+            async with factory() as s:
+                log = await LogRepository(s).add(
+                    seed["a"], channel="vk_wall", level="ERROR", screenshot_path=str(path)
+                )
+                log_id = log.id
+            response = await c.get(f"/api/admin/logs/{log_id}/screenshot")
+            assert response.status_code == status
+            if status == 200:
+                assert response.content == inside.read_bytes()
+                assert response.headers["x-content-type-options"] == "nosniff"
+    finally:
+        await c.aclose()

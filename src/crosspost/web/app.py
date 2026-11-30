@@ -10,31 +10,44 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from crosspost.config import load_config, parse_bool
 from crosspost.db.engine import create_engine_and_tables, get_db_url
 from crosspost.db.scheduler_repo import SchedulerRepository
+from crosspost.ops.health import ErrorSpikeCache, SchedulerProgress
 from crosspost.scheduler.executor import ScheduledExecutor
 from crosspost.web import deps
+from crosspost.web.csrf import CSRFMiddleware
+from crosspost.web.live_gate import live_publication_enabled, operator_connections_enabled
 from crosspost.web.routes import (
     auth,
+    calendar_actions,
     channels,
+    client_connection,
+    client_telegram,
+    drafts,
     errors,
+    health,
+    history,
     import_plan,
+    invitations,
     profiles,
     public_media,
     publish,
     settings,
+    support,
     telegram_discovery,
     tg_login,
     tunnel_health,
     users,
 )
 from crosspost.web.signed_media import redact_media_tokens
+from crosspost.web.source_gate import external_sources_allowed
+from crosspost.web.upload_admission import MultipartAdmissionMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +108,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     engine = await create_engine_and_tables(get_db_url())
     factory: async_sessionmaker[AsyncSession] = async_sessionmaker(engine, expire_on_commit=False)
     deps.set_session_factory(factory)
+    app.state.health_factory = factory
+    app.state.health_error_cache = ErrorSpikeCache()
 
     # Реконсиляция: посты, застрявшие в PUBLISHING после прошлого падения процесса,
     # вернуть в SCHEDULED (идемпотентность по (publication_id, канал, цель) не даст дублей).
@@ -104,15 +119,25 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Исполнитель расписания: фоновый демон публикует созревшие посты сам.
     # Выключается флагом SCHEDULER_ENABLED=false (напр. в тестах/CLI).
     scheduler_task: asyncio.Task | None = None
-    if parse_bool(os.environ.get("SCHEDULER_ENABLED", "true")):
-        executor = ScheduledExecutor.from_env(factory)
+    scheduler_enabled = live_publication_enabled() and parse_bool(
+        os.environ.get("SCHEDULER_ENABLED", "true")
+    )
+    app.state.scheduler_enabled = scheduler_enabled
+    app.state.scheduler_task = None
+    app.state.scheduler_progress = None
+    if scheduler_enabled:
+        progress = SchedulerProgress()
+        executor = ScheduledExecutor.from_env(factory, progress=progress)
         app.state.executor = executor
+        app.state.scheduler_progress = progress
         scheduler_task = asyncio.create_task(executor.run_forever())
+        app.state.scheduler_task = scheduler_task
 
     # Фоновый health-check сессий: проверяет LIVE-подключения, переводит протухшие
     # в needs_relogin до публикации. Выключается флагом HEALTH_CHECK_ENABLED=false.
     health_task: asyncio.Task | None = None
-    if parse_bool(os.environ.get("HEALTH_CHECK_ENABLED", "true")):
+    app.state.connection_health_enabled = parse_bool(os.environ.get("HEALTH_CHECK_ENABLED", "true"))
+    if app.state.connection_health_enabled:
         from crosspost.sessions.health import HealthChecker  # noqa: PLC0415
 
         health_checker = HealthChecker.from_env(factory)
@@ -129,18 +154,35 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             scheduler_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await scheduler_task
+        app.state.scheduler_task = None
+        app.state.scheduler_enabled = None
+        app.state.connection_health_enabled = None
+        app.state.health_factory = None
+        app.state.health_error_cache = None
+        await client_telegram.close_all()
         await engine.dispose()
 
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Crosspost Admin", lifespan=lifespan)
+    # CSRF is outermost; reject invalid proofs before reserving an upload slot.
+    app.add_middleware(MultipartAdmissionMiddleware)
+    app.add_middleware(CSRFMiddleware)
     app.include_router(auth.router)
+    app.include_router(health.router)
     app.include_router(users.router)
+    app.include_router(invitations.router)
+    app.include_router(support.router)
     app.include_router(profiles.router)
     app.include_router(channels.router)
+    app.include_router(client_connection.router)
+    app.include_router(client_telegram.router)
     app.include_router(telegram_discovery.router)
     app.include_router(tg_login.router)
     app.include_router(publish.router)
+    app.include_router(drafts.router)
+    app.include_router(history.router)
+    app.include_router(calendar_actions.router)
     app.include_router(import_plan.router)
     app.include_router(settings.router)
     app.include_router(errors.router)
@@ -151,16 +193,70 @@ def create_app() -> FastAPI:
     if _FRONTEND_DIR.exists():
         app.mount("/static", StaticFiles(directory=_FRONTEND_DIR), name="static")
 
+        @app.get("/editor/config", include_in_schema=False)
+        async def editor_config() -> JSONResponse:
+            return JSONResponse(
+                {
+                    "external_sources": external_sources_allowed(),
+                    "bulk_import": import_plan.bulk_import_allowed(),
+                    "operator_connections": operator_connections_enabled(),
+                    "live_publication": live_publication_enabled(),
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+
+        @app.get("/pwa/config", include_in_schema=False)
+        async def pwa_config() -> JSONResponse:
+            return JSONResponse(
+                {"enabled": os.environ.get("CROSSPOST_PWA_ENABLED", "") == "true"},
+                headers={"Cache-Control": "no-store"},
+            )
+
+        @app.get("/pwa/manifest.webmanifest", include_in_schema=False)
+        async def pwa_manifest() -> FileResponse:
+            if os.environ.get("CROSSPOST_PWA_ENABLED", "") != "true":
+                raise HTTPException(404)
+            return FileResponse(
+                _FRONTEND_DIR / "pwa/manifest.webmanifest",
+                media_type="application/manifest+json",
+                headers={"Cache-Control": "no-store"},
+            )
+
+        @app.get("/pwa/sw.js", include_in_schema=False)
+        async def pwa_worker() -> FileResponse:
+            if os.environ.get("CROSSPOST_PWA_ENABLED", "") != "true":
+                raise HTTPException(404)
+            return FileResponse(
+                _FRONTEND_DIR / "pwa/sw.js",
+                media_type="application/javascript",
+                headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-store"},
+            )
+
         @app.get("/", include_in_schema=False)
         async def serve_spa() -> FileResponse:
-            return FileResponse(_FRONTEND_DIR / "index.html")
+            return FileResponse(_FRONTEND_DIR / "index.html", headers={"Cache-Control": "no-store"})
+
+        @app.get("/account", include_in_schema=False)
+        async def serve_account() -> FileResponse:
+            return FileResponse(
+                _FRONTEND_DIR / "account.html",
+                headers={
+                    "Cache-Control": "no-store",
+                    "Referrer-Policy": "no-referrer",
+                    "Content-Security-Policy": (
+                        "default-src 'none'; script-src 'self'; style-src 'self'; "
+                        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; "
+                        "base-uri 'none'"
+                    ),
+                },
+            )
 
         client_html = _FRONTEND_DIR / "client.html"
         if client_html.exists():
 
             @app.get("/client", include_in_schema=False)
             async def serve_client_spa() -> FileResponse:
-                return FileResponse(client_html)
+                return FileResponse(client_html, headers={"Cache-Control": "no-store"})
 
     return app
 

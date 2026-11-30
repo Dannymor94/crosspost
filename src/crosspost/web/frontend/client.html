@@ -1,11 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" class="cp-ux">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Публикации</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
 <style>
 :root {
   --bg: #0f1117;
@@ -23,7 +21,7 @@
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 body {
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   background: var(--bg);
   color: var(--text-1);
   font-size: 18px;
@@ -327,29 +325,50 @@ textarea { resize: vertical; min-height: 110px; }
 .section-title { font-size: 14px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 12px; margin-top: 8px; }
 .video-warn { font-size: 14px; color: var(--text-2); margin-top: 8px; }
 </style>
+<link rel="stylesheet" href="/static/styles/ux-system.css">
+<link rel="stylesheet" href="/static/styles/ux-live.css">
+<meta name="theme-color" content="#111418">
+<link rel="apple-touch-icon" href="/static/pwa/icon-192.png">
+<script src="/static/pwa.js"></script>
+<script src="/static/csrf.js"></script>
+<script src="/static/shared/ux-theme.js"></script>
+<script src="/static/shared/ux-theme-page.js"></script>
+<script src="/static/shared/ux-navigation.js"></script>
+<script src="/static/shared/ux-workspace.js"></script>
+<script src="/static/shared/ux-overview.js"></script>
+<script src="/static/shared/ux-editor-preview.js"></script>
+<script src="/static/shared/ux-editor-policy.js"></script>
+<script src="/static/shared/ux-calendar.js"></script>
+<script src="/static/shared/ux-calendar-view.js"></script>
+<script src="/static/shared/ux-history-view.js"></script>
+<script src="/static/shared/ux-connections.js"></script>
 </head>
-<body>
+<body class="cp-client">
 <div id="root"></div>
-<script src="https://unpkg.com/preact@10.24.3/dist/preact.umd.js"></script>
-<script src="https://unpkg.com/preact@10.24.3/hooks/dist/hooks.umd.js"></script>
-<script src="https://unpkg.com/htm@3.1.1/dist/htm.js"></script>
+<script src="/static/vendor/preact.umd.js"></script>
+<script src="/static/vendor/hooks.umd.js"></script>
+<script src="/static/vendor/htm.js"></script>
+<script src="/static/operation-guard.js"></script>
+<script src="/static/schedule-time.js"></script>
+<script src="/static/editor-targets.js"></script>
+<script src="/static/editor-draft.js"></script>
 <script>
 const { useState, useEffect, useRef, useCallback } = preactHooks;
 const html = htm.bind(preact.h);
 
 // ── API helpers ────────────────────────────────────────────────────────────────
 const api = {
-  get: (url) => fetch(url, { credentials: 'include' }).then(r => r.ok ? r.json() : Promise.reject(r.status)),
-  post: (url, body) => fetch(url, {
+  get: (url) => window.CrosspostRequest.fetch(url, { credentials: 'include' }).then(r => r.ok ? r.json() : Promise.reject(r.status)),
+  post: (url, body) => window.CrosspostRequest.fetch(url, {
     method: 'POST', credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   }),
-  postForm: (url, fd) => fetch(url, { method: 'POST', credentials: 'include', body: fd }),
-  del: (url) => fetch(url, { method: 'DELETE', credentials: 'include' }),
-  patch: (url, body) => fetch(url, {
+  postForm: (url, fd, headers) => window.CrosspostRequest.fetch(url, { method: 'POST', credentials: 'include', body: fd, headers }),
+  del: (url) => window.CrosspostRequest.fetch(url, { method: 'DELETE', credentials: 'include' }),
+  patch: (url, body, extraHeaders = {}) => window.CrosspostRequest.fetch(url, {
     method: 'PATCH', credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...extraHeaders },
     body: JSON.stringify(body)
   }),
 };
@@ -361,9 +380,11 @@ function fmtDate(iso) {
 }
 
 // ── Login ──────────────────────────────────────────────────────────────────────
+const InstallButton = window.CrosspostPwa.create(preact.h,{useState,useEffect});
 function LoginView({ onLogin }) {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -372,8 +393,8 @@ function LoginView({ onLogin }) {
     if (busy) return;
     setBusy(true); setErr('');
     try {
-      const r = await api.post('/api/auth/login', { login, password });
-      if (r.status === 401) { setErr('Неверный логин или пароль'); return; }
+      const r = await api.post('/api/auth/login', { login, password, mfa_code: mfaCode.trim() });
+      if (r.status === 401) { setErr('Неверный логин, пароль или код входа'); return; }
       if (!r.ok) { setErr('Что-то пошло не так. Попробуйте ещё раз.'); return; }
       const user = await r.json();
       if (user.role === 'admin') { window.location = '/'; return; }
@@ -388,12 +409,16 @@ function LoginView({ onLogin }) {
         <div class="login-title">Войти</div>
         <form onSubmit=${submit}>
           <div class="field">
-            <label class="label">Логин</label>
-            <input type="text" value=${login} onInput=${e => setLogin(e.target.value)} autocomplete="username" autocapitalize="none" required />
+            <label class="label" for="client-login">Логин</label>
+            <input id="client-login" type="text" value=${login} onInput=${e => setLogin(e.target.value)} autocomplete="username" autocapitalize="none" required />
           </div>
           <div class="field">
-            <label class="label">Пароль</label>
-            <input type="password" value=${password} onInput=${e => setPassword(e.target.value)} autocomplete="current-password" required />
+            <label class="label" for="client-password">Пароль</label>
+            <input id="client-password" type="password" value=${password} onInput=${e => setPassword(e.target.value)} autocomplete="current-password" required />
+          </div>
+          <div class="field">
+            <label class="label" for="client-mfa">Код владельца (если настроен)</label>
+            <input id="client-mfa" type="password" value=${mfaCode} onInput=${e => setMfaCode(e.target.value)} autocomplete="one-time-code" />
           </div>
           ${err && html`<div class="error-msg">${err}</div>`}
           <button type="submit" class="btn btn-primary" disabled=${busy}>
@@ -401,19 +426,87 @@ function LoginView({ onLogin }) {
             Войти
           </button>
         </form>
+        <p><a href="/account">Приглашение или восстановление доступа</a></p>
+        <${InstallButton} />
+        <p class="cp-muted">Аккаунт создаёт администратор. Если не можете войти, обратитесь к нему по согласованному контакту. Не передавайте пароль.</p>
       </div>
     </div>
   `;
 }
 
+// Read the scoped policy before displaying actions. Unknown policy is fail-closed.
+function useModeration(pid) {
+  const [enabled, setEnabled] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setEnabled(null); setFailed(false);
+    api.get(`/api/profiles/${pid}/settings/moderation`)
+      .then(data => {
+        if (!active) return;
+        if (typeof data.enabled !== 'boolean') { setFailed(true); return; }
+        setEnabled(data.enabled);
+      })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [pid, attempt]);
+  return { enabled, failed, reload: () => { setEnabled(null); setAttempt(x => x + 1); } };
+}
+
+async function actionError(response, fallback) {
+  try {
+    const body = await response.json();
+    if (typeof body.detail === 'string') return body.detail;
+  } catch {}
+  return fallback;
+}
+
+function useScheduleZone(pid) {
+  const [zone, setZone] = useState(null);
+  useEffect(() => {
+    let active = true;
+    setZone(null);
+    window.CrosspostTime.get(`/api/profiles/${pid}`).then(z => { if (active) setZone(z); })
+      .catch(() => { if (active) setZone(null); });
+    return () => { active = false; };
+  }, [pid]);
+  return zone;
+}
+
 // ── Compose ────────────────────────────────────────────────────────────────────
-function ComposeView({ user }) {
+const TargetToolbar=window.CrosspostEditorTargets.createToolbar(preact.h);
+function ComposeView({ user, scheduleIntent, onIntentDismiss, reuseText, onReuseDismiss }) {
   const pid = user.profile_id;
+  const zone = useScheduleZone(pid);
+  const policy = useModeration(pid);
+  const editorPolicy = window.CrosspostEditorPolicy.usePolicy({useState,useEffect});
+  const ops = window.CrosspostOperations;
+  const opScope = ops.scope(user, pid);
+  const [pending, setPending] = useState(() => ops.pending(opScope));
+  const [receipt, setReceipt] = useState(null);
+  async function checkOperation() {
+    if (submitting.current) return;
+    setErr('');
+    try { setReceipt(await ops.recover(opScope, `/api/profiles/${pid}`)); }
+    catch (e) { setErr(e.message); }
+  }
+  async function acknowledgeOperation() {
+    const matched = draft.markRecovered(receipt);
+    await ops.acknowledge(opScope, receipt);
+    setPending(ops.pending(opScope)); setReceipt(null);
+    if (!matched) draft.reload();
+  }
   const [mediaFile, setMediaFile] = useState(null);
   const [mediaPreview, setMediaPreview] = useState(null); // data URL for images
   const [text, setText] = useState('');
   const [targets, setTargets] = useState([]);
   const [checked, setChecked] = useState({});
+  const [targetState, setTargetState] = useState('loading');
+  const [removedTargets, setRemovedTargets] = useState([]);
+  const targetFence = useRef(window.CrosspostEditorTargets.latest());
+  const mediaFence = useRef(window.CrosspostEditorTargets.latest());
+  const checkedRef = useRef({});
   const [when, setWhen] = useState('now'); // 'now' | 'later'
   const [scheduledAt, setScheduledAt] = useState('');
   const [busy, setBusy] = useState(false);
@@ -421,64 +514,125 @@ function ComposeView({ user }) {
   const [success, setSuccess] = useState(null); // {msg, sub}
   const submitting = useRef(false);
   const fileInputRef = useRef();
+  const [mediaMissing, setMediaMissing] = useState(false);
+  const draft = window.CrosspostDraft.useDraft({useState,useRef,useEffect}, {
+    base: `/api/profiles/${pid}`, actor: user.id, paused: busy || !!success, mediaIdentity: mediaFile,
+    data: {text, targets: Object.keys(checked).filter(k => checked[k]), when, scheduled_at: scheduledAt, media_required: !!mediaFile || mediaMissing},
+    hydrate: value => {
+      setText(value.text); setWhen(policy.enabled ? 'later' : value.when); setScheduledAt(value.scheduled_at);
+      replaceChecked(Object.fromEntries(value.targets.map(k => [k,true])));
+      mediaFence.current.invalidate(); setMediaFile(null); setMediaPreview(null); setMediaMissing(value.media_required);
+    }
+  });
 
+  useEffect(() => {
+    if ((policy.enabled === true || (editorPolicy.kind==="ready" && !editorPolicy.live)) && draft.loaded) setWhen('later');
+  }, [policy.enabled, editorPolicy.kind, editorPolicy.live, draft.loaded]);
   const isVideo = mediaFile && mediaFile.type.startsWith('video/');
 
+  const targetKey = t => t.target_id ? `${t.channel}::${t.target_id}` : t.channel;
+  function replaceChecked(value) { checkedRef.current = value; setChecked(value); }
   async function loadTargets(hasVid) {
     if (!pid) return;
+    const current = targetFence.current.begin();
+    setTargetState('loading');
     try {
       const ts = await api.get(
         `/api/profiles/${pid}/publish/targets?content_type=post&has_video=${hasVid ? 'true' : 'false'}`
       );
+      if (!current()) return;
+      if (!Array.isArray(ts)) throw new Error('invalid targets');
+      const keys = Object.keys(checkedRef.current).filter(k => checkedRef.current[k]);
+      const result = window.CrosspostEditorTargets.intersection(keys, ts, targetKey);
+      replaceChecked(Object.fromEntries(result.retained.map(k => [k, true])));
+      setRemovedTargets(result.removed.map(k => {
+        const t = ts.find(t => targetKey(t) === k);
+        return k + ': ' + (t?.reason || t?.ineligible_reason || 'цель недоступна');
+      }));
       setTargets(ts);
-      const init = {};
-      ts.forEach(t => {
-        const key = t.target_id ? `${t.channel}::${t.target_id}` : t.channel;
-        if (t.eligible) init[key] = true;
-      });
-      setChecked(init);
-    } catch { /* silent — show no channels */ }
-  }
-
-  useEffect(() => { loadTargets(isVideo); }, [pid, isVideo]);
-
-  function pickFile(f) {
-    if (!f) return;
-    setMediaFile(f);
-    if (f.type.startsWith('image/')) {
-      const r = new FileReader();
-      r.onload = e => setMediaPreview(e.target.result);
-      r.readAsDataURL(f);
-    } else {
-      setMediaPreview(null);
+      setTargetState('ready');
+    } catch {
+      if (current()) setTargetState('error');
     }
   }
 
-  function clearMedia() { setMediaFile(null); setMediaPreview(null); }
+  useEffect(() => {
+    if (draft.loaded) loadTargets(isVideo);
+    return () => targetFence.current.invalidate();
+  }, [pid, isVideo, draft.loaded]);
+  useEffect(() => () => mediaFence.current.invalidate(), []);
+
+  function pickFile(f) {
+    if (!f) return;
+    const current = mediaFence.current.begin();
+    targetFence.current.invalidate();
+    setTargetState('loading');
+    setMediaFile(f);
+    setMediaMissing(false);
+    setMediaPreview(null);
+    if (f.type.startsWith('image/')) {
+      const r = new FileReader();
+      r.onload = e => { if (current()) setMediaPreview(e.target.result); };
+      r.readAsDataURL(f);
+    }
+    // Every new file rechecks targets, even if its media type is unchanged.
+    loadTargets(f.type.startsWith('video/'));
+  }
+
+  function clearMedia() {
+    mediaFence.current.invalidate();
+    setMediaFile(null); setMediaPreview(null); setMediaMissing(false);
+    loadTargets(false);
+  }
 
   function toggleChannel(key) {
-    setChecked(prev => ({ ...prev, [key]: !prev[key] }));
+    if (targetState !== 'ready') return;
+    replaceChecked({ ...checkedRef.current, [key]: !checkedRef.current[key] });
   }
 
   const eligibleTargets = targets.filter(t => t.eligible);
+  const selectionSummary=window.CrosspostEditorTargets.selection(Object.keys(checked).filter(k=>checked[k]),targets,targetKey,targetState);
+  const selectionLocked=busy||!!pending||!["ready","saved"].includes(draft.status);
+  const previewRef=window.CrosspostEditorPreview.usePreview({useRef,useEffect},{
+    text,media:mediaMissing?"missing":isVideo?"video":mediaFile?"image":"none",
+    targets:eligibleTargets.filter(t=>checked[targetKey(t)]).map(t=>({title:t.title,channel:t.channel})),targetState
+  });
   const hiddenVideoCount = targets.filter(t => !t.eligible && t.ineligible_kind === 'content' && isVideo).length;
 
   function buildChannelsList() {
+    const allowed = new Set(eligibleTargets.map(targetKey));
     return Object.entries(checked)
-      .filter(([, v]) => v)
+      .filter(([key, v]) => v && allowed.has(key))
       .map(([key]) => {
         const [channel, target_id] = key.split('::');
         return target_id ? { channel, target_id } : channel;
       });
   }
 
+  const hasContent = !!text.trim() || !!mediaFile;
+  const actionHint = busy ? "Выполняется операция…" :
+    pending ? "Проверьте результат предыдущей операции." :
+    !hasContent ? "Добавьте текст или файл." :
+    mediaMissing ? "Восстановите или удалите вложение." :
+    policy.enabled===null ? "Дождитесь проверки правил публикации." :
+    targetState!=="ready" ? "Дождитесь проверки доступных площадок." :
+    !buildChannelsList().length ? "Выберите хотя бы одну площадку." :
+    when==="now"&&!editorPolicy.live ? "Выберите дату и время: отправка сейчас недоступна." :
+    when==="later"&&!zone ? "Нужно настроить часовой пояс профиля." :
+    when==="later"&&!scheduledAt ? "Укажите дату и время публикации." :
+    !draft.canSend ? draft.label : "";
   async function submit() {
-    if (submitting.current || busy) return;
+    if (policy.enabled === null) return;
+    if (!hasContent) { setErr('Добавьте текст или файл.'); return; }
+    if ((policy.enabled || !editorPolicy.live) && when !== 'later') { setWhen('later'); return; }
+    if (submitting.current || busy || ops.pending(opScope) || targetState !== 'ready' || !draft.canSend || mediaMissing) { setPending(ops.pending(opScope)); return; }
     setErr('');
     const channelsList = buildChannelsList();
     if (channelsList.length === 0) { setErr('Выберите хотя бы один канал'); return; }
     if (when === 'later' && !scheduledAt) { setErr('Укажите дату и время публикации'); return; }
 
+    const submittedDraft = draft.capture();
+    if (!submittedDraft) return;
     submitting.current = true;
     setBusy(true);
     try {
@@ -489,32 +643,62 @@ function ComposeView({ user }) {
       if (mediaFile) fd.append('media', mediaFile, mediaFile.name);
 
       if (when === 'now') {
-        const r = await api.postForm(`/api/profiles/${pid}/publish`, fd);
-        if (!r.ok) { setErr('Что-то пошло не так. Попробуйте ещё раз.'); return; }
-        const result = await r.json();
+        const result = await ops.run(opScope, async headers => {
+          const r = await api.postForm(`/api/profiles/${pid}/publish`, fd, headers);
+          if (!r.ok) {
+            if (r.status === 403) policy.reload();
+            throw new Error(await actionError(r, 'Отправка не подтверждена. Проверьте исходную операцию.'));
+          }
+          const value = await r.json();
+          if (!value.publication_id || !Array.isArray(value.outcomes) || !value.outcomes.length)
+            throw new Error('Результат неизвестен.');
+          return value;
+        }, ops.publicationExpectation(channelsList), submittedDraft);
+        draft.markRecorded(submittedDraft);
         const feedback = publicationFeedback(result.outcomes || []);
         if (feedback.error) { setErr(feedback.error); return; }
-        setSuccess(feedback);
-      } else {
-        fd.append('scheduled_at', new Date(scheduledAt).toISOString());
-        const r = await api.postForm(`/api/profiles/${pid}/scheduled`, fd);
-        if (!r.ok) { setErr('Что-то пошло не так. Попробуйте ещё раз.'); return; }
-        const post = await r.json();
-        if (post.status === 'pending_approval') {
-          setSuccess({ msg: 'Пост отправлен на проверку.', sub: 'Мы опубликуем его, как только проверим.' });
+        if (window.CrosspostDraft.confirmed(result.outcomes)) {
+          if (await draft.clearSubmitted(submittedDraft)) {
+            await ops.complete(opScope, result);
+            setSuccess({...feedback, cleared:true});
+          }
+          else setErr('Публикация подтверждена. Черновик не очищен: проверьте изменения перед новой отправкой.');
         } else {
-          setSuccess({ msg: `Пост выйдет ${fmtDate(post.scheduled_at)}.`, sub: '' });
+          setErr('Результат не подтверждён полностью. Черновик сохранён. Проверьте публикации, не отправляйте повторно.');
         }
+      } else {
+        const instant = await window.CrosspostTime.resolve(`/api/profiles/${pid}`, scheduledAt, zone);
+        fd.append('scheduled_at', instant);
+        const post = await ops.run(opScope, async headers => {
+          const r = await api.postForm(`/api/profiles/${pid}/scheduled`, fd, {...headers, 'X-Schedule-Time-Contract': 'utc-v1'});
+          if (!r.ok) throw new Error('Создание поста не подтверждено. Проверьте операцию.');
+          const value = await r.json();
+          if (!value.id) throw new Error('Результат неизвестен.');
+          return value;
+        }, {kind:"scheduled"}, submittedDraft);
+        draft.markRecorded(submittedDraft);
+        if (!post.id || !['scheduled','pending_approval'].includes(post.status)) { setErr('Создание поста не подтверждено. Черновик сохранён.'); return; }
+        const feedback = post.status === 'pending_approval'
+          ? { msg: 'Пост отправлен на проверку.', sub: 'Администратор должен одобрить пост. Отправка зависит от доступности сервиса.' }
+          : { msg: `Пост запланирован на ${window.CrosspostTime.label(post.scheduled_at, zone)}.`, sub: editorPolicy.live ? '' : 'Реальная отправка пока отключена.' };
+        if (await draft.clearSubmitted(submittedDraft)) {
+          await ops.complete(opScope, post);
+          setSuccess({...feedback, cleared:true});
+        }
+        else setErr('Пост создан. Черновик не очищен: проверьте изменения перед новой отправкой.');
       }
-    } catch { setErr('Нет связи. Попробуйте ещё раз.'); }
-    finally { setBusy(false); submitting.current = false; }
+    } catch (e) { setErr(e.message || 'Результат неизвестен. Проверьте операцию.'); }
+    finally { setPending(ops.pending(opScope)); setBusy(false); submitting.current = false; }
   }
 
   function reset() {
+    mediaFence.current.invalidate();
     setMediaFile(null); setMediaPreview(null);
-    setText(''); setWhen('now'); setScheduledAt('');
+    setText(''); setWhen(policy.enabled || !editorPolicy.live ? 'later' : 'now'); setScheduledAt(''); setMediaMissing(false); replaceChecked({});
     setErr(''); setSuccess(null);
   }
+
+  if (!draft.loaded) return html`<div role="status">${draft.label} ${draft.status !== 'loading' && html`<button class="btn btn-ghost" onClick=${draft.retry}>Повторить</button>`}</div>`;
 
   if (success) return html`
     <div class=${`success-card${success.unconfirmed ? ' unconfirmed' : ''}`}>
@@ -527,16 +711,25 @@ function ComposeView({ user }) {
 
   return html`
     <div>
+      <h1 class="cp-title">Новый пост</h1>
+      <p role="status">${draft.label} ${["conflict","save-error","auth"].includes(draft.status) && html`<button class="btn btn-ghost" onClick=${draft.retry}>Проверить сохранение</button>`}</p>
+      ${draft.status === 'rejected' && !pending && html`<button class="btn btn-ghost" onClick=${draft.renewRejected}>Продолжить редактирование</button>`}
+      ${draft.status === 'recorded' && !pending && html`<button class="btn btn-ghost" onClick=${draft.startNew}>Новый пост</button>`}
+      ${mediaMissing && html`<div class="video-warn">Медиа не восстановлено. Выберите файл заново или явно удалите вложение. <button class="btn btn-ghost" onClick=${clearMedia}>Без вложения</button></div>`}
       <div class="field">
-        <label class="label">Фото или видео</label>
+        <label class="label" for="client-post-text">Текст поста</label>
+        <textarea id="client-post-text" rows="4" placeholder="Напишите текст поста…"
+          value=${text} onInput=${e => setText(e.target.value)} />
+      </div>
+      <div class="field">
+        <label class="label">Фото или видео (необязательно, если есть текст)</label>
         ${!mediaFile ? html`
-          <div class="media-area" onClick=${() => fileInputRef.current.click()}>
-            <span style="font-size:32px">📎</span>
+          <button type="button" class="media-area" onClick=${() => fileInputRef.current?.click()}>
             <span>Добавьте фото или видео</span>
-            <span style="font-size:14px; color:var(--text-2)">Нажмите, чтобы выбрать</span>
-            <input ref=${fileInputRef} type="file" accept="image/*,video/*" capture="environment"
-              onChange=${e => pickFile(e.target.files[0])} />
-          </div>
+            <span style="font-size:14px; color:var(--text-2)">Выбрать файл</span>
+          </button>
+          <input ref=${fileInputRef} type="file" accept="image/*,video/*" hidden
+            aria-label="Фото или видео" onChange=${e => pickFile(e.target.files[0])} />
         ` : html`
           <div>
             ${mediaPreview
@@ -548,13 +741,21 @@ function ComposeView({ user }) {
         `}
       </div>
 
-      <div class="field">
-        <label class="label">Текст поста</label>
-        <textarea rows="4" placeholder="Напишите текст поста…"
-          value=${text} onInput=${e => setText(e.target.value)} />
-      </div>
+      ${reuseText&&html`<div class="cp-panel cp-stack">
+        <h2>Текст из истории</h2>
+        <p class="cp-muted">Копируется только текст. Площадки, файлы и время не переносятся. Существующий черновик не заменяется.</p>
+        <p class="cp-preview-text">${reuseText.slice(0,200)}</p>
+        <button class="cp-button" disabled=${!draft.loaded||draft.dirty||!["ready","saved"].includes(draft.status)||busy||!!pending||!!success||!!text||!!mediaFile||mediaMissing||!!scheduledAt||Object.values(checked).some(Boolean)}
+          onClick=${()=>{setText(reuseText);onReuseDismiss();}}>Вставить в пустой черновик</button>
+        <button class="cp-button" onClick=${onReuseDismiss}>Не использовать текст</button>
+      </div>`}
 
-      ${eligibleTargets.length > 0 && html`
+      ${targetState === 'loading' && html`<p role="status">Проверяем доступные каналы…</p>`}
+      ${targetState === 'error' && html`<div class="error-msg">Не удалось загрузить каналы. <button class="btn btn-ghost" onClick=${() => loadTargets(isVideo)}>Повторить</button></div>`}
+      ${targetState === 'ready' && eligibleTargets.length === 0 && html`<p>Нет доступных каналов.</p>`}
+      ${targetState==='ready'&&html`<${TargetToolbar} summary=${selectionSummary} locked=${selectionLocked} onSelect=${keys=>{if(!selectionLocked)replaceChecked(Object.fromEntries(keys.map(k=>[k,true])));}} />`}
+      ${targetState==='ready'&&removedTargets.length > 0 && html`<p class="video-warn">Исключены: ${removedTargets.join('; ')}</p>`}
+      ${targetState==='ready'&&eligibleTargets.length > 0 && html`
         <div class="field">
           <label class="label">Куда опубликовать</label>
           <div>
@@ -577,22 +778,43 @@ function ComposeView({ user }) {
 
       <div class="field">
         <label class="label">Когда</label>
+        ${scheduleIntent && html`<div class="cp-panel cp-stack">
+          <p>Выбрано в календаре: ${scheduleIntent.wall.replace("T"," ")} · ${scheduleIntent.zone}</p>
+          ${zone!==scheduleIntent.zone&&html`<p class="cp-muted">Часовой пояс не совпадает. Выберите время заново.</p>`}
+          <button class="cp-button" disabled=${busy||pending||!draft.loaded||!["ready","saved"].includes(draft.status)||zone!==scheduleIntent.zone||policy.enabled===null}
+            onClick=${()=>{setWhen("later");setScheduledAt(scheduleIntent.wall);onIntentDismiss();}}>Использовать выбранное время</button>
+          <button class="cp-button" onClick=${onIntentDismiss}>Убрать выбранное время</button>
+        </div>`}
         <div class="when-pills">
-          <button class=${'pill' + (when === 'now' ? ' active' : '')} onClick=${() => setWhen('now')}>Сейчас</button>
-          <button class=${'pill' + (when === 'later' ? ' active' : '')} onClick=${() => setWhen('later')}>Выбрать дату и время</button>
+          ${policy.enabled === false && editorPolicy.live && html`<button type="button" aria-pressed=${when==="now"} class=${'pill' + (when === 'now' ? ' active' : '')} onClick=${() => setWhen('now')}>Сейчас</button>`}
+          <button type="button" aria-pressed=${when==="later"} class=${'pill' + (when === 'later' ? ' active' : '')} onClick=${() => setWhen('later')}>Выбрать дату и время</button>
         </div>
         ${when === 'later' && html`
           <div style="margin-top:12px">
-            <input type="datetime-local" value=${scheduledAt} onInput=${e => setScheduledAt(e.target.value)} />
+            <p class="video-warn">${zone ? `Часовой пояс: ${zone}` : "Попросите администратора настроить часовой пояс профиля."}</p>
+            <input type="datetime-local" aria-label="Дата и время публикации" value=${scheduledAt} onInput=${e => setScheduledAt(e.target.value)} />
           </div>
         `}
       </div>
 
       ${err && html`<div class="error-msg">${err}</div>`}
 
-      <button class="btn btn-primary" onClick=${submit} disabled=${busy || eligibleTargets.length === 0}>
+
+      ${pending && html`<div class="field" role="status">
+        <p>Есть незавершённая операция. Повторная отправка заблокирована.</p>
+        <button class="btn btn-ghost" onClick=${checkOperation} disabled=${busy}>Проверить результат</button>
+        ${receipt && html`<p>${receipt.message}</p>`}
+        ${receipt?.known && html`<button class="btn btn-ghost" onClick=${acknowledgeOperation}>Результат проверен</button>`}
+      </div>`}
+      ${!editorPolicy.live && html`<p class="video-warn">${editorPolicy.kind==="error"?"Не удалось проверить разрешение отправки.":editorPolicy.kind==="loading"?"Проверяем разрешение отправки…":"Реальная отправка отключена. Можно запланировать пост."} ${editorPolicy.kind==="error"&&html`<button class="btn btn-ghost" onClick=${editorPolicy.reload}>Обновить разрешения</button>`}</p>`}
+      ${policy.enabled === true && html`<p class="video-warn">Пост будет отправлен на проверку администратору. Укажите желаемое время.</p>`}
+      ${policy.enabled === null && html`<p class="video-warn">${policy.failed ? "Не удалось получить правила публикации." : "Проверяем правила публикации…"} ${policy.failed && html`<button class="btn btn-ghost" onClick=${policy.reload}>Повторить проверку</button>`}</p>`}
+      <details ref=${previewRef} class="cp-panel cp-editor-preview"></details>
+      ${actionHint&&html`<p id="client-action-hint" class="cp-muted" role="status">${actionHint}</p>`}
+      <button class="btn btn-primary" aria-describedby=${actionHint?"client-action-hint":undefined}
+        onClick=${submit} disabled=${!!actionHint}>
         ${busy ? html`<span class="spinner"></span>` : null}
-        ${busy ? 'Отправляем…' : 'Отправить'}
+        ${busy ? 'Отправляем…' : policy.enabled ? 'На проверку' : when === 'later' ? 'Запланировать' : 'Отправить'}
       </button>
     </div>
   `;
@@ -602,14 +824,14 @@ function publicationFeedback(outcomes) {
   if (outcomes.some(o => o.status === 'failed' || o.status === 'needs_relogin')) {
     return { error: 'Некоторые каналы не приняли публикацию. Проверьте результаты у администратора.' };
   }
-  const unconfirmed = outcomes.some(o => o.status === 'submitted');
+  const unconfirmed = outcomes.length === 0 || outcomes.some(o => o.status !== 'done');
   return { unconfirmed,
     msg: unconfirmed ? 'Отправлено, подтверждение недоступно' : 'Пост опубликован.',
     sub: unconfirmed ? 'Проверьте публикацию в выбранных каналах.' : '' };
 }
 
 // ── My Posts ───────────────────────────────────────────────────────────────────
-function PostCard({ post, onCancel }) {
+function PostCard({ post, onCancel, canEdit, zone }) {
   const [editing, setEditing] = useState(false);
   const [newTime, setNewTime] = useState('');
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -624,12 +846,13 @@ function PostCard({ post, onCancel }) {
 
   return html`
     <div class="post-card">
-      <div class="post-meta">${fmtDate(post.scheduled_at)}</div>
+      <div class="post-meta">${window.CrosspostTime.label(post.scheduled_at, zone)}</div>
       ${badge}
       ${post.reject_reason && html`<div class="cancel-reason">Причина: ${post.reject_reason}</div>`}
       <div class="post-text">${post.text.slice(0, 80)}${post.text.length > 80 ? '…' : ''}</div>
-      ${editing ? html`
+      ${editing && canEdit && post.status === 'scheduled' ? html`
         <div style="margin-bottom:10px">
+          <p>${zone || "Часовой пояс не настроен"}</p>
           <input type="datetime-local" value=${newTime} onInput=${e => setNewTime(e.target.value)}
             style="width:100%; margin-bottom:8px" />
           <div style="display:flex; gap:8px">
@@ -637,11 +860,12 @@ function PostCard({ post, onCancel }) {
               onClick=${async () => {
                 if (!newTime) return;
                 try {
+                  const instant = await window.CrosspostTime.resolve(`/api/profiles/${post._pid}`, newTime, zone);
                   const r = await api.patch(`/api/profiles/${post._pid}/scheduled/${post.id}`,
-                    { scheduled_at: new Date(newTime).toISOString() });
+                    { scheduled_at: instant }, {'X-Schedule-Time-Contract': 'utc-v1'});
                   if (r.ok) { onCancel(post.id, 'patched'); setEditing(false); }
                   else setErr('Не удалось изменить время.');
-                } catch { setErr('Нет связи.'); }
+                } catch (e) { setErr(e.message); }
               }}>Сохранить</button>
             <button class="btn btn-ghost" style="flex:1; font-size:15px; padding:10px"
               onClick=${() => setEditing(false)}>Отмена</button>
@@ -650,7 +874,7 @@ function PostCard({ post, onCancel }) {
       ` : null}
       ${err && html`<div class="error-msg" style="margin-bottom:8px">${err}</div>`}
       <div class="post-actions">
-        ${!editing && html`
+        ${!editing && canEdit && post.status === 'scheduled' && html`
           <button class="btn btn-ghost" style="flex:1; font-size:15px; padding:10px; min-height:44px"
             onClick=${() => { setEditing(true); setNewTime(''); }}>
             Изменить время
@@ -665,7 +889,7 @@ function PostCard({ post, onCancel }) {
               try {
                 const r = await api.del(`/api/profiles/${post._pid}/scheduled/${post.id}`);
                 if (r.ok) onCancel(post.id, 'deleted');
-                else setErr('Не удалось отменить — попробуйте позже.');
+                else setErr(await actionError(r, 'Не удалось отменить публикацию.'));
               } catch { setErr('Нет связи.'); }
               setConfirmCancel(false);
             }}>Да</button>
@@ -680,15 +904,18 @@ function PostCard({ post, onCancel }) {
 
 function PostsView({ user }) {
   const pid = user.profile_id;
+  const zone = useScheduleZone(pid);
+  const policy = useModeration(pid);
   const [posts, setPosts] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   async function load() {
-    setLoading(true);
+    setLoading(true); setError(false);
     try {
       const data = await api.get(`/api/profiles/${pid}/scheduled`);
       setPosts(data.map(p => ({ ...p, _pid: pid })));
-    } catch { setPosts([]); }
+    } catch { setError(true); }
     finally { setLoading(false); }
   }
 
@@ -703,21 +930,124 @@ function PostsView({ user }) {
   }
 
   if (loading) return html`<div class="empty-state"><span class="spinner" style="margin:0 auto; display:block"></span></div>`;
+  if (error) return html`<div class="cp-panel cp-stack"><p>Не удалось загрузить расписание.</p><button class="cp-button" onClick=${load}>Повторить загрузку</button></div>`;
   if (!posts || posts.length === 0) return html`<div class="empty-state">Запланированных публикаций пока нет</div>`;
 
   return html`
     <div>
       <div class="section-title">Ближайшие</div>
-      ${posts.map(p => html`<${PostCard} key=${p.id} post=${p} onCancel=${handleAction} />`)}
+      ${posts.map(p => html`<${PostCard} key=${p.id} post=${p} onCancel=${handleAction} canEdit=${policy.enabled === false && !!zone} zone=${zone} />`)}
     </div>
   `;
 }
 
 // ── App ────────────────────────────────────────────────────────────────────────
+const CalendarPanel=window.CrosspostCalendarView.create(preact.h,{useState,useEffect,useRef});
+const HistoryPanel=window.CrosspostHistoryView.create(preact.h,{useState,useEffect,useRef});
+const AttentionPanel=window.CrosspostHistoryView.createAttention(preact.h,{useState,useEffect});
+const ConnectionPanel=window.CrosspostConnections.create(preact.h,{useState,useEffect});
+function ClientSchedule({user,onNavigate,onCreateTime}) {
+  const [manage,setManage]=useState(false);
+  const policy=useModeration(user.profile_id);
+  return manage?html`<section class="cp-stack"><button class="cp-button" onClick=${()=>setManage(false)}>К календарю</button><${PostsView} user=${user} /></section>`:
+    html`<${CalendarPanel} pid=${user.profile_id} canMove=${policy.enabled===false} onCreateTime=${onCreateTime} onCreate=${()=>onNavigate("compose")} onManage=${()=>setManage(true)} />`;
+}
+const CLIENT_ITEMS = Object.freeze([
+  {id:"home",label:"Главная",icon:"home"},
+  {id:"compose",label:"Новый пост",icon:"posts"},
+  {id:"posts",label:"Расписание",icon:"calendar"},
+  {id:"more",label:"Ещё",icon:"more"},
+]);
+const CLIENT_ROUTES = Object.freeze([...CLIENT_ITEMS.map(i=>i.id),"history","connections","help"]);
+function ClientNavigation({tab,onNavigate,mobile=false}) {
+  const ref = window.CrosspostWorkspace.useMenu({useRef,useEffect},CLIENT_ITEMS,["history","connections","help"].includes(tab)?"more":tab,onNavigate,
+    mobile ? "Мобильное меню клиента" : "Меню клиента",mobile);
+  return html`<div ref=${ref} class=${mobile?"cp-client-mobile":"cp-client-menu"}></div>`;
+}
+function ClientHome({user,onNavigate}) {
+  const overview=window.CrosspostOverview.useOverview({useState,useEffect},user.profile_id);
+  const connections=window.CrosspostConnections.useConnections({useState,useEffect},user.profile_id);
+  const attention=(connections.rows||[]).filter(window.CrosspostConnections.needsAttention);
+  const data=overview.data;
+  return html`<section class="cp-stack"><h1 class="cp-title">Главная</h1>
+    <div class="cp-panel cp-stack"><h2>${user.login}</h2>
+      <p class="cp-muted">Подготовьте публикацию или откройте расписание.</p>
+      <button class="cp-button cp-button--primary" onClick=${()=>onNavigate("compose")}>Создать пост</button>
+      <button class="cp-button" onClick=${()=>onNavigate("posts")}>Открыть расписание</button>
+      <button class="cp-button" onClick=${()=>onNavigate("help")}>Как пользоваться сервисом</button>
+    </div>
+    <div class="cp-panel cp-stack" aria-live="polite">
+      <h2>Состояние площадок</h2>
+      ${connections.kind==="loading"?html`<p>Загружаем состояния…</p>`:
+        connections.kind==="error"?html`<p>Не удалось загрузить состояния площадок.</p><button class="cp-button" onClick=${connections.retry}>Обновить состояния</button>`:
+        connections.kind==="no-profile"?html`<p>Профиль пока не назначен.</p>`:
+        html`<p>Подключено: ${connections.rows.filter(r=>r.state==="live").length} из ${connections.rows.length}</p>
+          ${attention.length?html`<h3>Требуют внимания</h3>${attention.map(r=>html`<p key=${r.channel}><strong>${r.title}</strong> — ${r.state==="live"?"Срок подключения скоро истечёт":window.CrosspostConnections.describe(r.state).label}</p>`)}`:html`<p class="cp-muted">В сохранённых состояниях нет предупреждений.</p>`}` }
+      <button class="cp-button" onClick=${()=>onNavigate("connections")}>К подключениям</button>
+    </div>
+    <${AttentionPanel} key=${user.profile_id} pid=${user.profile_id} onHistory=${()=>onNavigate("history")} />
+    <div class="cp-panel cp-stack" aria-live="polite">
+      <h2>Активное расписание</h2>
+      ${overview.kind==="loading"?html`<p>Загружаем расписание…</p>`:
+        overview.kind==="error"?html`<p>Не удалось загрузить сводку.</p><button class="cp-button" onClick=${overview.retry}>Повторить загрузку</button>`:
+        data?html`<div class="cp-overview-metrics">
+          <div><strong>${data.scheduled}</strong><span>Запланировано</span></div>
+          <div><strong>${data.pending}</strong><span>На проверке</span></div>
+        </div>
+        ${data.rows.length?html`<h3>Первые записи расписания</h3>${data.rows.slice(0,3).map(row=>html`
+          <div class="cp-overview-row" key=${row.id}>
+            <small>${window.CrosspostOverview.timeLabel(row,data.zone)}</small>
+            <strong>${row.text.slice(0,120)||"Пост без текста"}</strong>
+            <span class="cp-muted">${row.status==="scheduled"?"Запланировано":"На проверке"}</span>
+          </div>`)}`:html`<p class="cp-muted">Активных публикаций нет.</p>`}`:null}
+    </div></section>`;
+}
+function ClientHelp({onNavigate}) {
+  return html`<section class="cp-stack"><h1 class="cp-title">Как пользоваться Crosspost</h1>
+    <div class="cp-panel cp-stack">
+      <h2>1. Подключите площадки</h2>
+      <p>Откройте подключения. У каждой площадки показано последнее сохранённое состояние и этапы подготовки. Администратор поможет пройти защищённый мастер подключения.</p>
+      <p>Не отправляйте пароли, коды входа и токены в переписке.</p>
+      <button class="cp-button" onClick=${()=>onNavigate("connections")}>Открыть подключения</button>
+    </div>
+    <div class="cp-panel cp-stack">
+      <h2>2. Создайте первый пост</h2>
+      <p>Добавьте текст или файл, выберите доступные площадки, проверьте предпросмотр. Дождитесь сообщения о сохранении черновика.</p>
+      <button class="cp-button cp-button--primary" onClick=${()=>onNavigate("compose")}>Создать пост</button>
+    </div>
+    <div class="cp-panel cp-stack">
+      <h2>3. Выберите время</h2>
+      <p>Публикуйте сразу, если это разрешено, или укажите дату и время в часовом поясе профиля. При включённой модерации пост сначала поступит на проверку.</p>
+      <button class="cp-button" onClick=${()=>onNavigate("posts")}>Открыть календарь</button>
+    </div>
+    <div class="cp-panel cp-stack">
+      <h2>4. Проверьте результат</h2>
+      <p>В истории доступны сохранённые результаты по площадкам. «Отправлено без подтверждения» не означает подтверждённую публикацию. При неизвестном результате проверьте операцию в редакторе и не отправляйте весь пост повторно.</p>
+      <button class="cp-button" onClick=${()=>onNavigate("history")}>Открыть историю</button>
+    </div>
+    <div class="cp-panel cp-stack">
+      <h2>5. Если потеряли доступ</h2>
+      <p>Свяжитесь с владельцем или администратором сервиса по ранее согласованному контакту. Не передавайте свой пароль. Для регистрации или смены пароля владелец выдаёт одноразовую ссылку. Откройте её и задайте пароль самостоятельно.</p>
+    </div>
+  </section>`;
+}
+function ClientMore({user,onLogout,onNavigate}) {
+  return html`<section class="cp-stack"><h1 class="cp-title">Ещё</h1>
+    <div class="cp-panel cp-stack"><p>Аккаунт: ${user.login}</p>
+      <p class="cp-muted">Для изменения подключений обратитесь к администратору.</p>
+      <button class="cp-button" onClick=${()=>onNavigate("history")}>История</button>
+      <button class="cp-button" onClick=${()=>onNavigate("connections")}>Подключения</button>
+      <button class="cp-button" onClick=${()=>onNavigate("help")}>Инструкция</button>
+      <button class="cp-button" onClick=${onLogout}>Выйти из аккаунта</button>
+    </div></section>`;
+}
 function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [tab, setTab] = useState('compose');
+  const [scheduleIntent,setScheduleIntent]=useState(null);
+  const [reuseIntent,setReuseIntent]=useState(null);
+  const navigation = window.CrosspostWorkspace.useHistory({useRef,useEffect},!!user,"compose",CLIENT_ROUTES,next=>{setScheduleIntent(null);setReuseIntent(null);setTab(next);});
 
   useEffect(() => {
     api.get('/api/auth/me')
@@ -730,9 +1060,18 @@ function App() {
   }, []);
 
   async function logout() {
-    await api.post('/api/auth/logout', {});
+    if (!window.CrosspostDraft.canLeave()) return;
+    try {
+      const r = await api.post('/api/auth/logout', {});
+      if (!r.ok) throw Error("logout failed");
+    } catch (_) {
+      window.alert("Не удалось завершить сеансы. Повторите выход."); return;
+    }
+    navigation.replaceContext("compose");
     setUser(null);
   }
+
+  const navigate = navigation.navigate;
 
   if (checking) return html`
     <div style="display:flex; align-items:center; justify-content:center; min-height:100dvh">
@@ -745,21 +1084,25 @@ function App() {
   return html`
     <div class="app-wrap">
       <div class="app-header">
-        <span class="app-header-name">${user.login}</span>
-        <button class="logout-btn" onClick=${logout}>Выйти</button>
+        <div><div class="cp-brand">Crosspost</div><span class="app-header-name">${user.login}</span></div>
+        <div class="cp-header-actions">
+          <select class="cp-theme-select" aria-label="Тема оформления" data-cp-theme-select="" value=${window.CrosspostPageTheme.preference} onChange=${e => window.CrosspostPageTheme.set(e.target.value)}>
+            <option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option>
+          </select>
+          <${InstallButton} />
+          <button class="logout-btn" onClick=${logout}>Выйти</button>
+        </div>
       </div>
-      <div class="tabs">
-        <button class=${'tab-btn' + (tab === 'compose' ? ' active' : '')} onClick=${() => setTab('compose')}>
-          Новый пост
-        </button>
-        <button class=${'tab-btn' + (tab === 'posts' ? ' active' : '')} onClick=${() => setTab('posts')}>
-          Мои публикации
-        </button>
-      </div>
+      <${ClientNavigation} tab=${tab} onNavigate=${navigate} />
       ${tab === 'compose'
-        ? html`<${ComposeView} user=${user} />`
-        : html`<${PostsView} user=${user} />`
-      }
+        ? html`<${ComposeView} key=${`${user.id}:${user.profile_id}`} user=${user} scheduleIntent=${scheduleIntent?.pid===user.profile_id?scheduleIntent:null} onIntentDismiss=${()=>setScheduleIntent(null)} reuseText=${reuseIntent?.pid===user.profile_id?reuseIntent.text:null} onReuseDismiss=${()=>setReuseIntent(null)} />`
+        : tab === 'posts' ? html`<${ClientSchedule} key=${user.profile_id} user=${user} onNavigate=${navigate} onCreateTime=${intent=>{if(navigate("compose"))setScheduleIntent({...intent,pid:user.profile_id});}} />`
+        : tab === 'home' ? html`<${ClientHome} user=${user} onNavigate=${navigate} />`
+        : tab === 'history' ? html`<${HistoryPanel} key=${user.profile_id} pid=${user.profile_id} onReuseText=${text=>{if(navigate("compose"))setReuseIntent({pid:user.profile_id,text});}} />`
+        : tab === 'connections' ? html`<${ConnectionPanel} key=${user.profile_id} pid=${user.profile_id} />`
+        : tab === 'help' ? html`<${ClientHelp} onNavigate=${navigate} />`
+        : html`<${ClientMore} user=${user} onLogout=${logout} onNavigate=${navigate} />`}
+      <${ClientNavigation} tab=${tab} onNavigate=${navigate} mobile=${true} />
     </div>
   `;
 }

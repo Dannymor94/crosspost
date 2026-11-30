@@ -41,7 +41,7 @@ class ProfileSettingsRepository:
         row = result.first()
         return row[0] if row is not None else None
 
-    async def set(self, key: str, value: dict) -> None:
+    async def set(self, key: str, value: dict, *, commit: bool = True) -> None:
         """Upsert значения настройки (перезапись существующего ключа)."""
         row = await self._s.execute(
             select(ProfileSetting).where(
@@ -54,7 +54,10 @@ class ProfileSettingsRepository:
             self._s.add(ProfileSetting(profile_id=self._pid, key=key, value=value))
         else:
             existing.value = value
-        await self._s.commit()
+        if commit:
+            await self._s.commit()
+        else:
+            await self._s.flush()
 
     # ── Типизированные хелперы импорта ─────────────────────────────────────────
 
@@ -63,16 +66,16 @@ class ProfileSettingsRepository:
         value = await self.get(_KEY_COLUMN_MAPPING)
         return dict(value) if value else {}
 
-    async def set_column_mapping(self, mapping: dict[str, str]) -> None:
-        await self.set(_KEY_COLUMN_MAPPING, dict(mapping))
+    async def set_column_mapping(self, mapping: dict[str, str], *, commit: bool = True) -> None:
+        await self.set(_KEY_COLUMN_MAPPING, dict(mapping), commit=commit)
 
     async def get_media_folder(self) -> str:
         """Путь к папке-источнику картинок ("" если не задан)."""
         value = await self.get(_KEY_MEDIA_FOLDER)
         return str(value.get("path", "")) if value else ""
 
-    async def set_media_folder(self, path: str) -> None:
-        await self.set(_KEY_MEDIA_FOLDER, {"path": path})
+    async def set_media_folder(self, path: str, *, commit: bool = True) -> None:
+        await self.set(_KEY_MEDIA_FOLDER, {"path": path}, commit=commit)
 
     # ── Модерация клиентских постов ────────────────────────────────────────────
 
@@ -83,3 +86,11 @@ class ProfileSettingsRepository:
 
     async def set_client_moderation(self, enabled: bool) -> None:
         await self.set(_KEY_CLIENT_MODERATION, {"enabled": enabled})
+
+    async def get_schedule_timezone(self) -> str | None:
+        value = await self.get("schedule_timezone")
+        zone = value.get("zone") if value else None
+        return zone if isinstance(zone, str) else None
+
+    async def set_schedule_timezone(self, zone: str) -> None:
+        await self.set("schedule_timezone", {"zone": zone})

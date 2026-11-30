@@ -229,3 +229,62 @@ def test_restore_rejects_mutation_between_verify_and_copy(tmp_path, key, monkeyp
     assert not destination.exists()
     assert not list(destination.parent.glob(".crosspost-staging-*"))
     live.close()
+
+
+def test_scheduled_backup_job_verifies_and_preserves_prior_snapshot(tmp_path, key):
+    db, live = _database(tmp_path)
+    dest = tmp_path / "scheduled"
+    script = SCRIPT.with_name("scheduled_backup.py")
+    env = {**os.environ, "VAULT_KEY": key}
+    command = [
+        sys.executable,
+        str(script),
+        "--db",
+        str(db),
+        "--dest",
+        str(dest),
+        "--reserve-bytes",
+        "1",
+        "--min-inodes",
+        "1",
+    ]
+    try:
+        # Keep the destination outside the source runtime directory.
+        runtime = tmp_path / "runtime"
+        runtime.mkdir()
+        live.close()
+        db.rename(runtime / db.name)
+        command[3] = str(runtime / db.name)
+        for _ in range(2):
+            result = subprocess.run(command, env=env, text=True, capture_output=True, check=False)
+            assert result.returncode == 0, result.stderr
+            assert json.loads(result.stdout)["status"] == "verified"
+        snapshots = sorted(dest.glob("crosspost-*.sqlite3"))
+        assert len(snapshots) == 2
+        check = [sys.executable, str(script), "--dest", str(dest), "--check-freshness"]
+        fresh = subprocess.run(check, env=env, text=True, capture_output=True, check=False)
+        assert fresh.returncode == 0, fresh.stderr
+        assert json.loads(fresh.stdout)["status"] == "fresh"
+        missing = subprocess.run(
+            check + ["--dest", str(tmp_path / "missing")],
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert missing.returncode == 1
+        assert json.loads(missing.stdout) == {"status": "missing"}
+        for snapshot in snapshots:
+            assert _run(tmp_path, key, "verify", "--snapshot", str(snapshot)).returncode == 0
+        command[-3] = str(10**30)
+        low = subprocess.run(command, env=env, text=True, capture_output=True, check=False)
+        assert low.returncode == 1
+        assert json.loads(low.stdout) == {"status": "low_space"}
+        assert sorted(dest.glob("crosspost-*.sqlite3")) == snapshots
+        with snapshots[-1].open("ab") as stream:
+            stream.write(b"tampered")
+        corrupt = subprocess.run(check, env=env, text=True, capture_output=True, check=False)
+        assert corrupt.returncode == 2
+        assert sorted(dest.glob("crosspost-*.sqlite3")) == snapshots
+    finally:
+        live.close()

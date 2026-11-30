@@ -1,5 +1,67 @@
 # Changelog
 
+## Unreleased — T-515 browser and legacy connection boundary (draft)
+
+- Production legacy credential and browser mutation routes restricted to operators. Exact HTTPS probe host and cookie-domain boundary checks. Real mobile browser login remains a separate provider-evidence gate.
+
+## Unreleased — T-515 client Telegram login (draft)
+
+- Isolated five-minute Telegram initial login wizard, scoped flow and final encrypted save, no blind retries. Legacy production client login denied. Flag off by default; live provider acceptance pending.
+
+## Unreleased — T-517 installable Web app (draft)
+
+- Manifest and install controls for admin/client; network-first app navigation with public offline page only. No private API caching, background replay, push or real device acceptance. Feature off by default.
+
+## Unreleased — T-515 initial client API connections (draft)
+
+- Client-owned Telegraph/Instagram token entry, validation before atomic encrypted save, actor generation fence and no existing connection overwrite. Default off; other platforms remain assisted.
+
+## 2026-11-28 — T-409 fresh MFA step-up and enrollment audit (draft)
+
+- Invitation issue/renew/revoke and recovery issuance recheck password and consume a fresh factor in the business writer transaction; failures roll back factor consumption. Owner enrollment/replacement persists a secret-free event atomically with the generation change.
+- Remaining sensitive settings, external operations and integrated UI retain their own release gates.
+
+## 2026-11-28 — T-409 local owner MFA enrollment (draft)
+
+- Encrypted TOTP secret and hashed one-use backup codes; local interactive enrollment or replacement revokes prior sessions. Enrolled owners require a factor at login, unenrolled production owners are denied.
+- Serialized TOTP/backup consumption; legacy login UI accepts a code. Fresh MFA step-up for sensitive actions, durable full operator audit and new UX integration remain release blockers.
+
+## 2026-11-28 — T-409 server-side logout (draft)
+
+- Logout advances the authenticated generation atomically before clearing the cookie; stale logout cannot invalidate a newer generation. All devices of that account and outstanding recovery tokens are invalidated; unrelated accounts unaffected.
+- Legacy browser pages retain authenticated state on logout request failure and offer retry. In-flight protected mutation fences, MFA, integrated UX and rollout remain open.
+
+## 2026-11-27 — T-409 CSRF (draft)
+
+- Same-origin proof endpoint, HttpOnly browser nonce and session-bound HMAC; all unsafe HTTP methods checked before handler. Explicit production HTTPS origin; cross-site and sibling-origin requests refused.
+- Shared browser helper for current admin/client/account pages, including XHR media upload. No automatic replay. New UX stack integration and browser acceptance remain pending.
+
+## 2026-11-27 — T-409 authentication admission and cookie policy (draft)
+
+- Persistent admission before password verification: IP 5/15 min, subject 20/hour, family 300/15 min; no raw IP/login/token stored. Successful attempts count too. Production mode requires HTTPS and rate limiting; HTTPS always uses Secure cookie.
+- Credential route validation returns generic errors without input echo. CSRF, server-side logout and MFA are still release blockers.
+
+## 2026-11-27 — T-408 owner support card (draft)
+
+- Явный выбор профиля, серверная admin-only карточка, запись просмотра с actor/profile до ответа.
+- Сохранённые подключения, аккаунты, модерация, счётчики расписания и 10 наблюдаемых результатов; без секретов, impersonation или мутаций настроек. Полный аудит support-изменений остаётся отдельной задачей.
+
+## 2026-11-27 — T-407 owner invitations (draft)
+
+- Новый профиль и приглашение создаются атомарно; хранится только SHA-256 токена, 24 часа, ротация/отзыв. Погашение и создание CLIENT в одной транзакции.
+- Отдельная мобильная страница регистрации/восстановления и выдачи владельцем; токен в URL fragment, не HTTP query. По умолчанию регистрация выключена до T-409 и допуска.
+
+
+## 2026-11-27 — T-402 in-app publication attention (draft)
+
+- Недавние зафиксированные отказы, неподтверждённые результаты, необходимость повторного входа и другие предупреждения видны на главной клиента; переход в историю без мутаций.
+- Ограничено последними 20 сохранёнными записями. Нет внешней доставки уведомлений, фонового polling, нового хранилища или автоповтора.
+
+## 2026-11-27 — T-515 client connection preparation (draft)
+
+- Клиент видит подробные инструкции мастера, ссылки из декларации, фильтры «Требуют внимания» и «Не подключены», предупреждения о сохранённых состояниях на главной.
+- Только чтение профильных состояний; не меняет сессии, учётные данные или внешние площадки. Это не автоматический мониторинг, не push-уведомления и не самостоятельный мастер.
+
 ## Unreleased — T-406: owner-controlled client access recovery
 
 - Только админ после повторного подтверждения своего пароля может выпустить
@@ -10,11 +72,50 @@
   пароль через клиентский endpoint. Журнал фиксирует события без токенов и паролей.
 - Alembic мигрирует существующих пользователей с нулевой версией сессий.
 
+## 2026-11-27 — UX-02–08 (stacked draft validation, not release)
+
+- UX-02/03: общие темы, навигация ролей, защита переходов и история браузера, реальные счётчики активного расписания профиля.
+- UX-04: необязательный приблизительный предпросмотр текста, вложений и выбранных целей, без изменения отправки.
+- UX-05: общий календарь день/неделя/месяц/список, фильтр статусов и профильная зона; legacy вынесен отдельно. Управление остаётся в существующих формах.
+- UX-06: профильная read-only история плановых и наблюдаемых немедленных публикаций; устойчивый курсор при равных датах, отображение отдельных поканальных результатов без ложного общего успеха. Поиск только загруженных записей.
+- UX-08: клиент видит состояния площадок и этапы подготовки, без ввода секретов; администратор различает ограничение и неизвестный статус, обычные действия в этих состояниях скрыты.
+- Не завершены: полная единая история, создание/перенос непосредственно из календаря, общий редактор, self-service подключения, авторизация/tenant gates и поставка. Никаких изменений main, production или адаптеров.
+
+## 2026-11-27 — UX-01 R3 (draft delivery candidate)
+
+- Ревизия черновика связывается с durable operation reservation до отправки; повтор той же ревизии блокируется, включая stale tabs.
+- Доказанный pre-effect отказ отличается от неизвестного результата; полный набор квитанций и proof проверяются перед снятием защиты, неполный итог сохраняет черновик.
+- Canonical UTC строки сортируются по instant/ID, legacy wall-time slots сохраняются без угадывания зоны; route-smoke расширен.
+- Независимая проверка пяти находок пройдена на validation SHA `83912d1`; не production release. Открытые критерии: [docs/UX01_DELIVERY.md](docs/UX01_DELIVERY.md).
+
+## 2026-11-25 — T-215 (draft, первый серверный guard)
+
+- Прямые клиентские действия (publish, retry, publish-now, PATCH, import commit) отклоняются при включённой модерации; создание поста на проверку остаётся доступным.
+- Pending-пост нельзя вручную запустить или редактировать; отмена — CAS в CANCELLED, запись и медиа сохраняются. Claim возвращает результат и фиксирует свежий снимок.
+- Клиентский экран показывает правила модерации и скрывает недопустимые действия. Неизвестная настройка блокирует отправку.
+
 ## 2026-11-20 — T-210: отдельный SUBMITTED и проверенная причина
 
 - Журнал различает подтверждённый `done`, неподтверждённый `submitted`, выполняющийся `in_progress` и неуспех; фильтр «Требуют внимания» включает `submitted`.
 - После исчерпания bounded verify у стены/канала ВК сохраняется типизированный `no_match`; неизвестные ошибки проверки не превращаются в выдуманную сетевую ошибку.
 - `PublishService` фильтрует причины SUBMITTED через фиксированный allowlist до БД и ответа. Нет изменений retry, schema, breaker, credential fence или удаления медиа.
+
+## 2026-11-22 — T-304: readiness и внешний мониторинг (source PR QA PASS; combined validation pending)
+
+- R2 по независимому QA: readiness закрыт до успешного первого тика и повторно
+  проверяет планировщик после DB I/O; монитор строго валидирует JSON и
+  `IncompleteRead`; диагностика ошибок ограничена индексом, `LIMIT` и кэшем,
+  её сбой не переводит живой сервис в 503. Миграция `t304_log_health_index`.
+
+- Разделены `/health/live` (ответ живого HTTP) и `/health` (доступность SQLite,
+  запущенный и прогрессирующий планировщик; fail-closed 503 при недоступности).
+- Монотонный heartbeat и контроль последовательных ошибок тиков не влияют
+  на планирование/публикации; агрегированная вспышка ошибок отдельно помечается,
+  не создавая restart loop.
+- Независимый от приложения скрипт проверки по HTTPS раз в минуту: одно
+  Telegram-уведомление на смену состояния с повторами при неудачной доставке;
+  учётные данные только в env. Доступность внешнего сервиса, доставки сообщений
+  и время обнаружения должны быть подтверждены операторским drill на VPS.
 
 ## 2026-11-19 — safety fixes T-203-R2
 
@@ -242,3 +343,158 @@
 
 - `scheduled_posts.reject_reason` column migration added (was missing, caused startup crash on existing DBs).
 - `telegram_discovery.router` included in `create_app()` (was missing).
+
+
+## 2026-11-22 — T-302: HTTPS ingress и защищённый публичный медиа URL (стековый Draft PR)
+
+- Caddy 2.11.9 в отдельном контейнере: владелец указывает DNS-имя, автоматическое TLS/redirect HTTP→HTTPS, постоянные тома сертификатов, наружу только 80/443; FastAPI по-прежнему доступен только на loopback/в контейнерной сети.
+- Instagram принимает только канонический публичный HTTPS-origin; Compose выводит URL из того же `CROSSPOST_DOMAIN`, что и Caddy. Подписанная раздача `/public-media/{token}` не менялась, статическое монтирование медиа запрещено.
+- Доверие к `X-Forwarded-*` ограничено фиксированным IP Caddy, raw access-логи Uvicorn выключены; тестируется запрет подмены клиентского IP.
+- Нет реальных DNS, сертификатов или публикаций; после мержа T-301 нужны перенос ветки на актуальный main, повторные CI/QA и операторский VPS-smoke.
+- R1 CI: устранён конфликт адресов Docker bridge при старте app перед Caddy — выделены два фиксированных непересекающихся IP и тест на контракт резервации.
+- R2 QA: глобальный runtime/error-логгер Caddy удаляет request/URI и заголовки при 502 (не только access logs). Docker smoke с фиктивным bearer-токеном проверяет отсутствие утечки в журнале ошибки при остановленном app. Instagram отклоняет HTTPS-origin даже с пустыми `?`/`#`.
+
+
+## 2026-11-22 — T-301: контейнер Docker/VPS (на ревью, не развёрнут)
+
+- Образ Python 3.13 устанавливает зависимости по `uv.lock`, Playwright Chromium и системные библиотеки.
+- Compose запускает один процесс FastAPI/SQLite на `127.0.0.1:8001`; БД/WAL, медиа, настройки, браузерные профили и резервные копии сохраняются в томах при пересоздании контейнера. Redis/Postgres удалены из Compose.
+- Секреты поступают с хоста; процесс работает без root, SIGTERM даёт до 120 секунд на остановку.
+- Отдельный GitHub Actions smoke проверяет сборку, старт и сохранность томов; живые проверки VPS, браузерного входа T-303 и TLS T-302 ещё нужны.
+- T-301-R2: запуск Docker smoke теперь охватывает изменения всех входов образа (`src`, `scripts`, `pyproject.toml`, `uv.lock`); smoke независимо проверяет сохранность обоих томов, медиа, браузерных профилей и runtime-настроек после пересоздания.
+
+
+
+## Unreleased — integrated VPS recovery rehearsal
+
+- Include original T-207 offline recovery bundle and tests, plus Docker quiesced synthetic backup/verify/restore under no network. No production recovery or deployment.
+
+
+## Unreleased — T-410 session admission fence
+
+- Serialize draft writes and publication/schedule admission against session revocation and profile replacement. Version public draft admission/recovery scopes to include session generation while retaining the private draft revision and consumed state across ordinary logout. Retain old records, require history reconciliation before resend.
+
+
+## Unreleased — production source containment
+
+- Disable server-selected folders and remote media/table sources in production until a tenant-safe network and filesystem implementation is reviewed. Uploaded files remain supported. Scheduled edits cannot fetch replacement media or add remote article image blocks.
+
+## Unreleased — T-410 calendar mutation fence
+
+- Serialize calendar edits, cancellation, moderation decisions and schedule policy writes against revoked sessions. Preserve existing status and time CAS.
+
+## Unreleased — T-515 connection recovery UX
+
+- Refresh self-service capabilities together with channel state; distinguish disabled and unavailable, block blind resubmission after unknown connection result and require confirmed Telegram cancellation.
+
+## Unreleased — account completion UX
+
+- Distinguish confirmed password creation from unknown results; guide clients to login rather than repeating an uncertain registration/recovery request.
+
+## Unreleased — source capability UX
+
+- Match admin editor and import controls to the actual external-source gate, retaining direct uploads and ordinary scheduled edits.
+
+## Unreleased — support and moderation visibility
+
+- Show scheduling zone and pending count in audited client support; preserve partial queue errors, refresh uncertain decisions and avoid false zero counts.
+
+## Unreleased — moderation history
+
+- Retain the distinction between newly rejected and cancelled posts and show the optional moderation reason in scoped history. Historical NULL markers are unchanged.
+
+## Unreleased — shared attention center
+
+- Share recent publication warnings across both roles with refresh, expansion and history navigation; show moderation reasons without automatic resend.
+
+## Unreleased — diagnostics state
+
+- Fence admin diagnostic filter requests, distinguish loading from empty, serialize paging and use explicit refresh instead of potentially incomplete incremental polling.
+
+## Unreleased — live publication capability UX
+
+- Match both editors and immediate retry controls to the live-publication gate; keep draft and schedule workflows available when closed.
+
+## Unreleased — functional checkpoint
+
+- Prevent empty client submission and distinguish unknown, pending, submitted and failed outcomes in admin cards and reports.
+
+## Unreleased — local frontend assets
+
+- Serve integrity-pinned browser libraries from the application and remove external font requests. Prepare assets at build time; add real login-page viewport regression.
+
+## Unreleased — dialog accessibility
+
+- Keep keyboard focus in the active admin dialog, restore focus on close and support tall content on small screens.
+
+## Unreleased — authenticated workspace responsiveness
+
+- Handle long names and narrow controls in both workspaces, accessible client file picker and labelled editor fields; add actual-page synthetic viewport checks.
+
+## Unreleased — editor guidance
+
+- Put text first in the client composer and explain blocked action prerequisites in both role editors. Require a selected date before client scheduling.
+
+## Unreleased — closed-pilot readiness
+
+- Add a distinct fail-closed pilot health endpoint without weakening scheduler readiness or enabling external calls.
+
+## Unreleased — isolated release images
+
+- Configure separate SHA-tagged pilot images and verify container identity; document controlled update and non-destructive rollback boundaries.
+
+## Unreleased — storage headroom
+
+- Add a read-only runtime/backup filesystem headroom probe for operator monitoring and preflight; report insufficient free bytes or inodes without deleting data.
+
+## Unreleased — verified scheduled backup job
+
+- Add lock-protected online SQLite backup job with disk headroom guard and verified receipt; no automatic deletion or external transfer.
+
+## Unreleased — backup freshness
+
+- Check the newest scheduled SQLite backup's integrity and authenticated age without creating or deleting backups.
+
+## Unreleased — closed-pilot monitoring
+
+- Support a distinct closed-pilot external health monitor mode and separate transition state, without reporting the ability to publish.
+
+## Unreleased — proposed bulk import containment
+
+- Disable bulk scheduling in production until atomic admission and replay-safe batch creation are implemented and reviewed; preserve preview and individual scheduling.
+
+## Unreleased — atomic bulk planning proposal
+
+- Stage local import media before the session fence and commit schedule rows, mapping and durable exact-replay marker atomically. Reject repeated production input; preserve source containment.
+
+## Unreleased — import settings admission
+
+- Fence preview mapping persistence and atomically update import settings after source validation.
+
+## Unreleased — safe media responses
+
+- Serve only passive media types inline; force active/unknown types to download and confine admin diagnostic PNGs to the screenshot root.
+
+## Unreleased — import resource limits
+
+- Bound table reads, table rows/columns, XLSX expansion, production bulk staged media copies, and public ingress request size.
+
+## Unreleased — administrative write admission
+
+- Fence owner profile/account creation and browser settings writes; strengthen production direct-account password policy and record account creation without credentials.
+
+## Unreleased — target mutation scope
+
+- Fence target writes, enforce channel/profile match and atomically update name, value and topic.
+
+## Unreleased — operator provider release gate
+
+- Separately gate legacy operator connections/discovery and show their unavailable state in the closed pilot without enabling publication.
+
+## Unreleased — multipart concurrency budget
+
+- Bound concurrent production multipart requests before body parsing and report temporary overload without queueing or automatic retries.
+
+## Unreleased — mandatory editor acceptance
+
+- Restore actual admin/client browser suites in normal CI using local pinned assets and explicit capability fixtures; add closed-pilot client unknown UTC scheduling regression.

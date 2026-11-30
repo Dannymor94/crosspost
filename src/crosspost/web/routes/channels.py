@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,18 +13,32 @@ from pydantic import BaseModel, model_validator
 from crosspost.channels.connection_validator import is_expires_soon, validate_connection
 from crosspost.channels.guide import target_value_field
 from crosspost.channels.validators import VALIDATORS, ValidatorResult, normalize_target
-from crosspost.db.models import ConnectionState, CredentialKind
+from crosspost.db.models import ConnectionState, CredentialKind, Role, User
 from crosspost.db.target_repo import ChannelTargetRepository
 from crosspost.db.vault import get_vault
-from crosspost.web.deps import RepoDep, SessionDep, require_profile_access
+from crosspost.web.auth_guard import production_mode
+from crosspost.web.deps import CurrentUser, RepoDep, SessionDep, require_profile_access
+from crosspost.web.live_gate import require_operator_connections
+from crosspost.web.private_routes import PrivateRoute
+from crosspost.web.session_fence import acquire_admission_fence, admission_identity
 
 logger = logging.getLogger(__name__)
-router = APIRouter(tags=["channels"])
+router = APIRouter(tags=["channels"], route_class=PrivateRoute)
 
 # Гейт изоляции для profile-scoped роутов (client — только свой profile_id → иначе 403).
 # Реестр каналов и поля формы (/api/channels/*) — НЕ per-profile, остаются открытыми
 # для любого вошедшего (метаданные каналов, без данных клиента).
 _PROFILE_GUARD = [Depends(require_profile_access)]
+
+
+async def _legacy_connection_operator(
+    actor: Annotated[User, Depends(require_profile_access)],
+) -> None:
+    if production_mode() and actor.role != Role.ADMIN:
+        raise HTTPException(403, "Обратитесь к администратору или используйте клиентский мастер")
+
+
+_OPERATOR_GUARD = [Depends(_legacy_connection_operator), Depends(require_operator_connections)]
 
 # ── Channel field definitions (for frontend dynamic forms) ────────────────────
 
@@ -427,10 +442,11 @@ async def get_target(profile_id: int, channel: str, repo: RepoDep) -> TargetBody
     response_model=TargetBody,
     dependencies=_PROFILE_GUARD,
 )
-async def set_target(profile_id: int, channel: str, body: TargetBody, repo: RepoDep) -> TargetBody:
+async def set_target(
+    profile_id: int, channel: str, body: TargetBody, repo: RepoDep, user: CurrentUser
+) -> TargetBody:
     """Сохранить per-profile цель постинга (группа/организация). Изоляция клиентов."""
-    if await repo.get_profile(profile_id) is None:
-        raise HTTPException(status_code=404, detail="Profile not found")
+    identity = await admission_identity(repo.session, user, profile_id)
     v = VALIDATORS.get(channel)
     if v is None or not v.needs_target:
         raise HTTPException(status_code=400, detail="Канал не требует цели постинга")
@@ -442,6 +458,8 @@ async def set_target(profile_id: int, channel: str, body: TargetBody, repo: Repo
         target = v.target_normalizer(raw) if v.target_normalizer else raw
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await repo.session.rollback()
+    await acquire_admission_fence(repo.session, identity)
     await repo.set_credential(profile_id, channel, CredentialKind.TARGET, target)
     return TargetBody(target=target)
 
@@ -519,24 +537,19 @@ async def list_targets(
     dependencies=_PROFILE_GUARD,
 )
 async def create_target(
-    profile_id: int, channel: str, body: TargetCreateBody, repo: RepoDep, session: SessionDep
+    profile_id: int, channel: str, body: TargetCreateBody, session: SessionDep, user: CurrentUser
 ) -> ChannelTargetOut:
-    if await repo.get_profile(profile_id) is None:
-        raise HTTPException(status_code=404, detail="Profile not found")
+    identity = await admission_identity(session, user, profile_id)
     v = _require_target_channel(channel)
     name = body.name.strip()
     if not name:
         raise HTTPException(status_code=422, detail="Укажите название цели")
     _validate_topic_id(channel, body.topic_id)
     value = _normalize_target_value(v, body.value)
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
     trepo = _target_repo(session, profile_id)
-    target = await trepo.add_target(channel, name, value)
-    topic_id = _coerce_topic_id(body.topic_id)
-    if topic_id is not None:
-        await trepo.set_topic_id(target.id, topic_id)
-        refreshed = await trepo.get_target(target.id)
-        assert refreshed is not None
-        target = refreshed
+    target = await trepo.add_target(channel, name, value, topic_id=_coerce_topic_id(body.topic_id))
     return _target_out(trepo, channel, target)
 
 
@@ -551,24 +564,29 @@ async def patch_target(
     target_id: int,
     body: TargetPatchBody,
     session: SessionDep,
+    user: CurrentUser,
 ) -> ChannelTargetOut:
-    """Переименовать и/или сменить значение цели. Изоляция по profile_id."""
+    """Атомарное изменение цели с проверкой профиля, канала и сессии."""
+    identity = await admission_identity(session, user, profile_id)
     v = _require_target_channel(channel)
-    trepo = _target_repo(session, profile_id)
-    if await trepo.get_target(target_id) is None:
-        raise HTTPException(status_code=404, detail="Цель не найдена")
     _validate_topic_id(channel, body.topic_id)
-    if body.name is not None:
-        name = body.name.strip()
-        if not name:
-            raise HTTPException(status_code=422, detail="Название цели не может быть пустым")
-        await trepo.rename_target(target_id, name)
-    if body.value is not None:
-        await trepo.set_value(target_id, _normalize_target_value(v, body.value))
-    if "topic_id" in (body.model_fields_set or set()):
-        await trepo.set_topic_id(target_id, _coerce_topic_id(body.topic_id))
+    name = body.name.strip() if body.name is not None else None
+    if name == "":
+        raise HTTPException(status_code=422, detail="Название цели не может быть пустым")
+    value = _normalize_target_value(v, body.value) if body.value is not None else None
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
+    trepo = _target_repo(session, profile_id)
     target = await trepo.get_target(target_id)
-    assert target is not None
+    if target is None or target.channel != channel:
+        raise HTTPException(status_code=404, detail="Цель не найдена")
+    await trepo.update_target(
+        target,
+        name=name,
+        value=value,
+        topic_id=_coerce_topic_id(body.topic_id),
+        update_topic="topic_id" in body.model_fields_set,
+    )
     return _target_out(trepo, channel, target)
 
 
@@ -576,9 +594,17 @@ async def patch_target(
     "/api/profiles/{profile_id}/channels/{channel}/targets/{target_id}",
     dependencies=_PROFILE_GUARD,
 )
-async def delete_target(profile_id: int, channel: str, target_id: int, session: SessionDep) -> dict:
+async def delete_target(
+    profile_id: int, channel: str, target_id: int, session: SessionDep, user: CurrentUser
+) -> dict:
+    identity = await admission_identity(session, user, profile_id)
     _require_target_channel(channel)
+    await session.rollback()
+    await acquire_admission_fence(session, identity)
     trepo = _target_repo(session, profile_id)
+    target = await trepo.get_target(target_id)
+    if target is None or target.channel != channel:
+        raise HTTPException(status_code=404, detail="Цель не найдена")
     deleted = await trepo.delete_target(target_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Цель не найдена")
@@ -588,7 +614,7 @@ async def delete_target(profile_id: int, channel: str, target_id: int, session: 
 @router.post(
     "/api/profiles/{profile_id}/channels/{channel}/connect",
     response_model=ValidationResult,
-    dependencies=_PROFILE_GUARD,
+    dependencies=_OPERATOR_GUARD,
 )
 async def connect_channel(
     profile_id: int,
@@ -670,7 +696,7 @@ async def connect_channel(
 @router.post(
     "/api/profiles/{profile_id}/channels/telegraph/create-account",
     response_model=TelegraphCreateOut,
-    dependencies=_PROFILE_GUARD,
+    dependencies=_OPERATOR_GUARD,
 )
 async def telegraph_create_account(
     profile_id: int,
@@ -724,7 +750,7 @@ async def telegraph_create_account(
 @router.post(
     "/api/profiles/{profile_id}/channels/{channel}/validate",
     response_model=ValidationResult,
-    dependencies=_PROFILE_GUARD,
+    dependencies=_OPERATOR_GUARD,
 )
 async def validate_channel(
     profile_id: int,
@@ -768,7 +794,7 @@ def _channels_sharing_session(session_key: str) -> set[str]:
 @router.post(
     "/api/profiles/{profile_id}/channels/{channel}/disconnect",
     response_model=ValidationResult,
-    dependencies=_PROFILE_GUARD,
+    dependencies=_OPERATOR_GUARD,
 )
 async def disconnect_channel(profile_id: int, channel: str, repo: RepoDep) -> ValidationResult:
     """Сбросить вход: удалить учётку канала у профиля и вернуть его в «не подключён».
@@ -804,7 +830,7 @@ async def disconnect_channel(profile_id: int, channel: str, repo: RepoDep) -> Va
 @router.post(
     "/api/profiles/{profile_id}/channels/{channel}/browser-login/begin",
     response_model=ValidationResult,
-    dependencies=_PROFILE_GUARD,
+    dependencies=_OPERATOR_GUARD,
 )
 async def browser_login_begin(profile_id: int, channel: str, repo: RepoDep) -> ValidationResult:
     """Открыть браузер со СВЕЖИМ пустым контекстом на странице входа канала."""
@@ -831,7 +857,7 @@ async def browser_login_begin(profile_id: int, channel: str, repo: RepoDep) -> V
 @router.post(
     "/api/profiles/{profile_id}/channels/{channel}/browser-login/confirm",
     response_model=ValidationResult,
-    dependencies=_PROFILE_GUARD,
+    dependencies=_OPERATOR_GUARD,
 )
 async def browser_login_confirm(profile_id: int, channel: str, repo: RepoDep) -> ValidationResult:
     """Пользователь подтвердил вход — ПОЗИТИВНО проверяем и сохраняем сессию профиля."""
@@ -865,7 +891,7 @@ async def browser_login_confirm(profile_id: int, channel: str, repo: RepoDep) ->
 @router.post(
     "/api/profiles/{profile_id}/channels/{channel}/browser-login/cancel",
     response_model=ValidationResult,
-    dependencies=_PROFILE_GUARD,
+    dependencies=_OPERATOR_GUARD,
 )
 async def browser_login_cancel(profile_id: int, channel: str, repo: RepoDep) -> ValidationResult:
     """Закрыть окно входа, ничего не сохранять."""

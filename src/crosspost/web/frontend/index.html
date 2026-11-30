@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" class="cp-ux">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -494,9 +494,13 @@ body {
   background: var(--bg-panel);
   border: 1px solid var(--border-f);
   border-radius: var(--radius-lg);
-  padding: 28px;
+  padding: clamp(16px, 4vw, 28px);
   width: 100%;
   max-width: 460px;
+  min-width: 0;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   box-shadow: 0 24px 48px rgba(0,0,0,.6);
 }
 .modal-header {
@@ -505,7 +509,7 @@ body {
 }
 .modal-title { font-size: 16px; font-weight: 700; color: var(--text-1); }
 .modal-close {
-  width: 28px; height: 28px;
+  width: 44px; height: 44px; flex-shrink: 0;
   background: none; border: none;
   color: var(--text-3); cursor: pointer;
   border-radius: 4px; font-size: 18px; line-height: 1;
@@ -1234,25 +1238,49 @@ body {
 .plat-disconnected-cards { padding: 0 10px 10px; }
 @media (max-width: 600px) { .plat-sections { gap: 10px; } }
 </style>
+<link rel="stylesheet" href="/static/styles/ux-system.css">
+<link rel="stylesheet" href="/static/styles/ux-live.css">
+<meta name="theme-color" content="#111418">
+<link rel="apple-touch-icon" href="/static/pwa/icon-192.png">
+<script src="/static/pwa.js"></script>
+<script src="/static/csrf.js"></script>
+<script src="/static/shared/ux-theme.js"></script>
+<script src="/static/shared/ux-theme-page.js"></script>
+<script src="/static/shared/ux-navigation.js"></script>
+<script src="/static/shared/ux-workspace.js"></script>
+<script src="/static/shared/ux-overview.js"></script>
+<script src="/static/shared/ux-editor-preview.js"></script>
+<script src="/static/shared/ux-editor-policy.js"></script>
+<script src="/static/shared/ux-dialog.js"></script>
+<script src="/static/shared/ux-calendar.js"></script>
+<script src="/static/shared/ux-calendar-view.js"></script>
+<script src="/static/shared/ux-history-view.js"></script>
+<script src="/static/shared/ux-connections.js"></script>
 </head>
-<body>
+<body class="cp-admin">
 <div id="root"></div>
 
+<script src="/static/operation-guard.js"></script>
+<script src="/static/schedule-time.js"></script>
+<script src="/static/editor-targets.js"></script>
+<script src="/static/editor-draft.js"></script>
+<script src="/static/vendor/react.production.min.js"></script>
+<script src="/static/vendor/react-dom.production.min.js"></script>
 <script type="module">
-// ── React from CDN (no build step) ────────────────────────────────────────
-const React = await import("https://esm.sh/react@18");
-const { createElement: h, useState, useEffect, useCallback, useRef, useMemo, Component } = React;
-const { createRoot } = await import("https://esm.sh/react-dom@18/client");
+// ── Local, integrity-pinned React distribution ────────────────────────────
+const React = window.React;
+const { createElement: h, useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, Component } = React;
+const { createRoot } = window.ReactDOM;
 
 // ── API helpers ────────────────────────────────────────────────────────────
 const api = {
   async get(url) {
-    const r = await fetch(url);
+    const r = await window.CrosspostRequest.fetch(url);
     if (!r.ok) throw new Error((await r.json().catch(() => ({detail: r.statusText}))).detail);
     return r.json();
   },
   async post(url, body) {
-    const r = await fetch(url, {
+    const r = await window.CrosspostRequest.fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body ?? {}),
@@ -1261,12 +1289,12 @@ const api = {
     return r.json();
   },
   async postForm(url, formData) {
-    const r = await fetch(url, { method: "POST", body: formData });
+    const r = await window.CrosspostRequest.fetch(url, { method: "POST", body: formData });
     if (!r.ok) throw new Error((await r.json().catch(() => ({detail: r.statusText}))).detail);
     return r.json();
   },
   async put(url, body) {
-    const r = await fetch(url, {
+    const r = await window.CrosspostRequest.fetch(url, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body ?? {}),
@@ -1275,7 +1303,7 @@ const api = {
     return r.json();
   },
   async patch(url, body) {
-    const r = await fetch(url, {
+    const r = await window.CrosspostRequest.fetch(url, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body ?? {}),
@@ -1284,7 +1312,7 @@ const api = {
     return r.json();
   },
   async del(url) {
-    const r = await fetch(url, { method: "DELETE" });
+    const r = await window.CrosspostRequest.fetch(url, { method: "DELETE" });
     if (!r.ok) throw new Error((await r.json().catch(() => ({detail: r.statusText}))).detail);
     return r.json();
   },
@@ -1322,9 +1350,7 @@ function lampClass(state) {
   return "grey";
 }
 function stateLabel(state) {
-  if (state === "live") return "LIVE";
-  if (state === "needs_relogin") return "НУЖЕН РЕ-ЛОГИН";
-  return "НЕ ПОДКЛЮЧЁН";
+  return window.CrosspostConnections.describe(state).label;
 }
 
 // ── Components ─────────────────────────────────────────────────────────────
@@ -1394,15 +1420,13 @@ function Alert({ type, children, onDismiss }) {
 }
 
 function Modal({ title, onClose, children, wide }) {
-  // close on Escape
-  useEffect(() => {
-    const handler = (e) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [onClose]);
+  const panel = useRef(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useLayoutEffect(() => window.CrosspostDialog.mount(panel.current, () => closeRef.current()), []);
 
   return h("div", { className: "modal-backdrop", onClick: (e) => { if (e.target === e.currentTarget) onClose(); } },
-    h("div", { className: `modal${wide ? " modal-wide" : ""}`, role: "dialog", "aria-modal": true, "aria-label": title },
+    h("div", { ref: panel, tabIndex: -1, className: `modal${wide ? " modal-wide" : ""}`, role: "dialog", "aria-modal": true, "aria-label": title },
       h("div", { className: "modal-header" },
         h("h2", { className: "modal-title" }, title),
         h("button", { className: "modal-close", onClick: onClose, "aria-label": "Закрыть" }, "×"),
@@ -2050,7 +2074,7 @@ function TelegramPickerPanel({ profileId, onClose, onTargetsAdded }) {
   async function loadDialogs(refresh) {
     setRefreshing(true); setFloodSecs(null);
     try {
-      const r = await fetch(`${base}/dialogs${refresh ? "?refresh=1" : ""}`);
+      const r = await window.CrosspostRequest.fetch(`${base}/dialogs${refresh ? "?refresh=1" : ""}`);
       if (r.status === 429) {
         const b = await r.json(); const d = b.detail || b;
         setFloodSecs(d.retry_after);
@@ -2064,7 +2088,7 @@ function TelegramPickerPanel({ profileId, onClose, onTargetsAdded }) {
 
   useEffect(() => {
     loadDialogs(false);
-    fetch(`${base}/targets`).then(r => r.ok ? r.json() : []).then(setExistingTargets).catch(() => {});
+    window.CrosspostRequest.fetch(`${base}/targets`).then(r => r.ok ? r.json() : []).then(setExistingTargets).catch(() => {});
   }, []);
 
   async function expandForum(tv) {
@@ -2073,7 +2097,7 @@ function TelegramPickerPanel({ profileId, onClose, onTargetsAdded }) {
     if (!willOpen || topicsCache[tv]) return;
     setTopicsCache(prev => ({ ...prev, [tv]: { loading: true, items: null } }));
     try {
-      const r = await fetch(`${base}/dialogs/${encodeURIComponent(tv)}/topics`);
+      const r = await window.CrosspostRequest.fetch(`${base}/dialogs/${encodeURIComponent(tv)}/topics`);
       if (r.ok) {
         const b = await r.json();
         setTopicsCache(prev => ({ ...prev, [tv]: { loading: false, items: b.items } }));
@@ -2249,7 +2273,7 @@ function channelUrl(channel, target) {
   }
 }
 
-function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
+function ChannelCard({ ch, profileId, isAdmin, operatorAllowed, onRefresh, focus }) {
   const [validating, setValidating] = useState(false);
   const [wizard, setWizard] = useState(false);   // открыт мастер подключения
   const [picker, setPicker] = useState(false);   // панель поиска чатов Telegram
@@ -2259,6 +2283,7 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
   const cardRef = useRef(null);
 
   const state = ch.state;
+  const canManage = window.CrosspostConnections.canManage(state);
   const dimmed = state !== "live" && !wizard;
   const cardClass = `channel-card ${state === "live" ? "live-card" : state === "needs_relogin" ? "amber-card" : ""}${focus ? " focus" : ""}`;
   const cardStyle = dimmed ? { opacity: 0.75 } : undefined;
@@ -2269,10 +2294,12 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
   }, [focus]);
 
   async function handleValidate() {
+    if (!operatorAllowed) return;
     setValidating(true); setMsg(null);
     try {
       const res = await api.post(`/api/profiles/${profileId}/channels/${ch.channel}/validate`);
-      setMsg({ type: res.state === "live" ? "success" : "warning", text: res.message });
+      const info=window.CrosspostConnections.describe(res.state);
+      setMsg({ type: res.state === "live" ? "success" : "warning", text: info.label });
       onRefresh();
     } catch (ex) {
       setMsg({ type: "error", text: ex.message });
@@ -2283,6 +2310,7 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
 
   // Сброс входа: удалить учётку канала у профиля → «не подключён».
   async function handleDisconnect() {
+    if (!operatorAllowed) return;
     setResetConfirm(false); setMsg(null);
     try {
       const res = await api.post(`/api/profiles/${profileId}/channels/${ch.channel}/disconnect`);
@@ -2310,7 +2338,8 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
       h(Lamp, { state }),
       h("span", { className: `status-label ${lampClass(state)} mono` }, stateLabel(state)),
     ),
-    ch.expires_soon && h("div", { className: "expires-warning" },
+    !canManage && h("p",{className:"cp-status--warning"},window.CrosspostConnections.describe(state).advice),
+    ch.expires_soon && state !== "banned" && h("div", { className: "expires-warning" },
       ch.expires_at
         ? `⚠ Токен действует примерно до ${ch.expires_at} — переподключите канал заранее`
         : "⚠ Токен скоро истекает (примерно) — переподключите канал заранее"),
@@ -2322,14 +2351,14 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
       label: ch.target_label ? `Цели: ${ch.target_label.toLowerCase()}` : "Цели публикации",
       hint: ch.target_hint, field: ch.target_field,
       guide: ch.guide, onChanged: onRefresh,
-      onPickerOpen: isAdmin && ch.channel === "telegram"
+      onPickerOpen: operatorAllowed && isAdmin && ch.channel === "telegram"
         ? () => { setMsg(null); setPicker(true); }
         : undefined,
     }),
     msg && h(Alert, { type: msg.type }, msg.text),
     h("div", { className: "card-actions" },
       // Единая кнопка подключения → пошаговый мастер (адаптивен под тир).
-      state !== "live"
+      operatorAllowed && canManage && state !== "live"
         ? h("button", { className: "btn btn-primary btn-sm", onClick: () => { setMsg(null); setWizard(true); } },
             connectLabel)
         : null,
@@ -2337,14 +2366,14 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
       (() => { const url = channelUrl(ch.channel, ch.target); return url
         ? h("a", { href: url, target: "_blank", rel: "noopener", className: "btn btn-ghost btn-sm" }, "↗ Открыть канал")
         : null; })(),
-      hasSession && !resetConfirm
+      operatorAllowed && canManage && hasSession && !resetConfirm
         ? h("button", { className: "btn btn-ghost btn-sm", onClick: handleValidate, disabled: validating },
             validating && h(Spinner), validating ? "Проверяю…" : "Проверить")
         : null,
-      hasSession && !resetConfirm
+      operatorAllowed && canManage && hasSession && !resetConfirm
         ? h("button", { className: "btn btn-danger btn-sm", onClick: () => setResetConfirm(true) }, "Сбросить вход")
         : null,
-      resetConfirm
+      operatorAllowed && canManage && resetConfirm
         ? h("button", { className: "btn btn-danger btn-sm", onClick: handleDisconnect }, "Подтвердить сброс")
         : null,
       resetConfirm
@@ -2355,7 +2384,7 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
       ? h("p", { className: "form-hint", style: { marginTop: "4px" } },
           "ВК-стена и ВК-канал делят один вход — сброс затронет оба.")
       : null,
-    wizard && h(ConnectWizard, {
+    operatorAllowed && canManage && wizard && h(ConnectWizard, {
       channel: ch.channel,
       profileId,
       guide: ch.guide,
@@ -2363,7 +2392,7 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
       onClose: () => setWizard(false),
       onDone: () => { setWizard(false); onRefresh(); },
     }),
-    picker && h(TelegramPickerPanel, {
+    operatorAllowed && picker && h(TelegramPickerPanel, {
       profileId,
       onClose: () => setPicker(false),
       onTargetsAdded: (count) => {
@@ -2378,20 +2407,24 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
 // ── Channels view ──────────────────────────────────────────────────────────
 
 function ChannelsView({ profile, focusChannel, isAdmin }) {
+  const policy = window.CrosspostEditorPolicy.usePolicy({useState,useEffect});
   const [channels, setChannels] = useState(null);
   const [err, setErr] = useState(null);
+  const fence=useRef(window.CrosspostEditorTargets.latest());
 
   const load = useCallback(async () => {
+    const current=fence.current.begin();
     setErr(null);
     try {
       const data = await api.get(`/api/profiles/${profile.id}/channels`);
-      setChannels(data);
+      window.CrosspostConnections.rows(data);
+      if(current()) setChannels(data);
     } catch (ex) {
-      setErr(ex.message);
+      if(current()) { setChannels(null); setErr(ex.message || "Read failed"); }
     }
   }, [profile.id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); return ()=>fence.current.invalidate(); }, [load]);
 
   return h("div", null,
     h("div", null,
@@ -2399,19 +2432,23 @@ function ChannelsView({ profile, focusChannel, isAdmin }) {
       h("p", { className: "page-subtitle" }, `ПРОФИЛЬ · ID ${profile.id}`),
     ),
     h("p", { className: "section-title" }, "Каналы публикации"),
-    err && h(Alert, { type: "error" }, err),
-    channels === null && !err
+    !policy.operatorConnections && h("p",{className:"form-hint",role:"status"},
+      "Внешнее подключение и проверка площадок оператором пока недоступны. Локальные цели можно настроить."),
+    h("button",{className:"cp-button",onClick:load},"Обновить состояния"),
+    err && h(Alert, { type: "error" }, "Не удалось получить состояния подключений."),
+    err ? null : channels === null
       ? h("div", { className: "flex-gap" }, h(Spinner), h("span", { className: "text-3" }, "Загружаю каналы…"))
       : h("div", { className: "channel-grid" },
           channels?.map(ch => h(ChannelCard, {
             key: ch.channel,
             ch, profileId: profile.id,
             isAdmin,
+            operatorAllowed: policy.operatorConnections,
             onRefresh: load,
             focus: focusChannel === ch.channel,
           }))
         ),
-    channels?.length === 0 && h("div", { className: "empty-state" },
+    !err && channels?.length === 0 && h("div", { className: "empty-state" },
       h("span", { className: "empty-icon" }, "📡"),
       h("h2", { className: "empty-title" }, "Нет доступных каналов"),
       h("p", { className: "empty-body" }, "Добавьте каналы в реестр VALIDATORS — они появятся здесь автоматически."),
@@ -2427,116 +2464,91 @@ function NoProfileView() {
     h("h2", { className: "empty-title" }, "Выберите профиль"),
     h("p", { className: "empty-body" },
       "Каждый клиент — отдельный профиль с изолированными каналами. "
-      + "Выберите существующий или создайте новый — кнопка внизу слева."
+      + "Выберите существующий профиль вверху или создайте новый в разделе «Клиенты»."
     ),
   );
 }
 
 // ── Sidebar ────────────────────────────────────────────────────────────────
 
-const SIDEBAR_DEFAULT_W = 260;
-const SIDEBAR_LS_KEY = "sidebar_w";
-
-function Sidebar({ profiles, activeId, onSelect, onNew, onNewClient, onOpenConsole, consoleActive, onModeration, moderationActive, pendingCount }) {
-  const navRef = useRef(null);
-  const dragging = useRef(false);
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  // Restore saved width
-  useEffect(() => {
-    const saved = parseInt(localStorage.getItem(SIDEBAR_LS_KEY), 10);
-    if (saved >= 180 && saved <= 480) setW(saved);
-  }, []);
-
-  function setW(w) {
-    const clamped = Math.min(480, Math.max(180, w));
-    document.documentElement.style.setProperty("--sidebar-w", clamped + "px");
-    if (navRef.current) navRef.current.style.width = clamped + "px";
-  }
-
-  function onHandleMouseDown(e) {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    dragging.current = true;
-    const handle = e.currentTarget;
-    handle.classList.add("dragging");
-    const startX = e.clientX;
-    const startW = navRef.current.getBoundingClientRect().width;
-
-    function onMove(ev) {
-      if (!dragging.current) return;
-      setW(startW + ev.clientX - startX);
-    }
-    function onUp(ev) {
-      dragging.current = false;
-      handle.classList.remove("dragging");
-      const w = Math.min(480, Math.max(180, startW + ev.clientX - startX));
-      localStorage.setItem(SIDEBAR_LS_KEY, w);
-      document.removeEventListener("mousemove", onMove);
-      document.removeEventListener("mouseup", onUp);
-    }
-    document.addEventListener("mousemove", onMove);
-    document.addEventListener("mouseup", onUp);
-  }
-
-  function onHandleDblClick() {
-    setW(SIDEBAR_DEFAULT_W);
-    localStorage.removeItem(SIDEBAR_LS_KEY);
-  }
-
-  return h("nav", { className: "sidebar", "aria-label": "Профили", ref: navRef },
-    h("div", {
-      className: "sidebar-resize-handle",
-      onMouseDown: onHandleMouseDown,
-      onDoubleClick: onHandleDblClick,
-      title: "Перетащите для изменения ширины; двойной клик — сброс",
-    }),
-    h("div", { className: "sidebar-header" },
-      h("div", { className: "logo" }, h("span", null, "⊹"), " CROSSPOST"),
-    ),
-    h("button", {
-      className: `profile-item ${consoleActive ? "active" : ""}`,
-      onClick: onOpenConsole,
-      "aria-current": consoleActive ? "page" : undefined,
-    },
-      h("span", { className: "profile-avatar" }, "⚠"),
-      h("span", null, "Консоль ошибок"),
-    ),
-    h("button", {
-      className: `profile-item ${moderationActive ? "active" : ""}`,
-      onClick: onModeration,
-      "aria-current": moderationActive ? "page" : undefined,
-    },
-      h("span", { className: "profile-avatar" }, "✓"),
-      h("span", null, "На проверке",
-        pendingCount > 0 && h("span", { className: "pending-count" }, pendingCount),
-      ),
-    ),
-    h("p", { className: "sidebar-section-label" }, "Клиенты"),
-    profiles.length === 0
-      ? h("p", { style: { padding: "12px 20px", fontSize: "13px", color: "var(--text-3)" } },
-          "Нет профилей. Добавьте первый.")
-      : profiles.map(p => h("button", {
-          key: p.id,
-          className: `profile-item ${p.id === activeId ? "active" : ""}`,
-          onClick: () => onSelect(p),
-          "aria-current": p.id === activeId ? "page" : undefined,
-        },
-          h("span", { className: "profile-avatar" }, p.name[0].toUpperCase()),
-          h("span", null, p.name),
-        )),
-    h("div", { className: "sidebar-footer" },
-      h("button", { className: "btn-new-profile", onClick: onNew },
-        h("span", { "aria-hidden": true }, "+"),
-        "Новый профиль",
-      ),
-      h("button", {
-        className: "btn btn-ghost btn-sm", style: { width: "100%", marginTop: "8px" },
-        onClick: onNewClient, disabled: profiles.length === 0,
-        title: profiles.length === 0 ? "Сначала создайте профиль" : "",
-      }, "＋ Аккаунт клиента"),
-    ),
-  );
+const CalendarPanel=window.CrosspostCalendarView.create(h,{useState,useEffect,useRef});
+const HistoryPanel=window.CrosspostHistoryView.create(h,{useState,useEffect,useRef});
+const AttentionPanel=window.CrosspostHistoryView.createAttention(h,{useState,useEffect});
+const ADMIN_ITEMS = Object.freeze([
+  {id:"home",label:"Обзор",icon:"home"},
+  {id:"publish",label:"Публикации",icon:"posts"},
+  {id:"calendar",label:"Календарь",icon:"calendar"},
+  {id:"history",label:"История",icon:"posts"},
+  {id:"import",label:"Импорт плана",icon:"calendar"},
+  {id:"moderation",label:"Модерация",icon:"moderation"},
+  {id:"clients",label:"Клиенты",icon:"clients"},
+  {id:"channels",label:"Подключения",icon:"connections"},
+  {id:"console",label:"Диагностика",icon:"more"},
+]);
+const ADMIN_ROUTES = Object.freeze([...ADMIN_ITEMS.map(i=>i.id),"more"]);
+const ADMIN_MOBILE = Object.freeze([
+  ...ADMIN_ITEMS.filter(i => ["home","publish","calendar"].includes(i.id)),
+  {id:"more",label:"Ещё",icon:"more"},
+]);
+function AdminNavigation({view,onNavigate,mobile=false}) {
+  const items = mobile ? ADMIN_MOBILE : ADMIN_ITEMS;
+  const active = items.some(i => i.id === view) ? view : mobile ? "more" : null;
+  const ref = window.CrosspostWorkspace.useMenu({useRef,useEffect},items,active,onNavigate,
+    mobile ? "Мобильное меню администратора" : "Меню администратора",mobile);
+  return h("div",{ref,className:mobile?"cp-admin-mobile":"cp-admin-menu"});
+}
+function Sidebar({view,onNavigate}) {
+  return h("aside",{className:"sidebar cp-workspace-sidebar"},
+    h("div",{className:"sidebar-header"},h("div",{className:"cp-brand"},
+      h("span",{className:"cp-brand-mark","aria-hidden":true},"C"),"Crosspost")),
+    h(AdminNavigation,{view,onNavigate}));
+}
+function AdminOverview({active,onNavigate}) {
+  const overview=window.CrosspostOverview.useOverview({useState,useEffect},active?.id);
+  const data=overview.data;
+  return h("section",{className:"cp-stack"},
+    h("h1",{className:"cp-title"},"Обзор"),
+    h("div",{className:"cp-panel cp-stack"},
+      h("h2",null,active ? active.name : "Выберите профиль"),
+      h("p",{className:"cp-muted"},"Расписание и публикации выбранного профиля."),
+      h("button",{className:"cp-button cp-button--primary",disabled:!active,onClick:()=>onNavigate("publish")},"Создать пост"),
+      h("div",{className:"cp-row"},
+        h("button",{className:"cp-button",onClick:()=>onNavigate("moderation")},"На проверке"),
+        h("button",{className:"cp-button",onClick:()=>onNavigate("channels"),disabled:!active},"Подключения"))),
+    active && h(AttentionPanel,{key:active.id,pid:active.id,onHistory:()=>onNavigate("history"),onDiagnostics:()=>onNavigate("console")}),
+    active && h("div",{className:"cp-panel cp-stack","aria-live":"polite"},
+      h("h2",null,"Активное расписание"),
+      overview.kind==="loading" ? h("p",null,"Загружаем расписание…") :
+      overview.kind==="error" ? h("div",{className:"cp-stack"},h("p",null,"Не удалось загрузить расписание."),
+        h("button",{className:"cp-button",onClick:overview.retry},"Повторить загрузку")) :
+      data && h(React.Fragment,null,
+        h("div",{className:"cp-overview-metrics"},
+          h("div",null,h("strong",null,data.scheduled),h("span",null,"Запланировано")),
+          h("div",null,h("strong",null,data.pending),h("span",null,"На проверке"))),
+        data.rows.length ? h("div",{className:"cp-stack"},
+          h("h3",null,"Первые записи расписания"),
+          ...data.rows.slice(0,3).map(row=>h("div",{className:"cp-overview-row",key:row.id},
+            h("small",null,window.CrosspostOverview.timeLabel(row,data.zone)),
+            h("strong",null,row.text.slice(0,120)||"Пост без текста"),
+            h("span",{className:"cp-muted"},row.status==="scheduled"?"Запланировано":"На проверке"))))
+          : h("p",{className:"cp-muted"},"Активных публикаций нет."),
+        h("button",{className:"cp-button",onClick:()=>onNavigate("calendar")},"Открыть расписание"))));
+}
+function AdminClients({profiles,active,onSelect,onNew,onNewClient}) {
+  return h("section",{className:"cp-stack"},
+    h("h1",{className:"cp-title"},"Клиенты"),
+    h("div",{className:"cp-panel cp-stack"},
+      profiles.length ? profiles.map(p=>h("button",{key:p.id,className:"cp-button",
+        "aria-current":p.id===active?.id?"true":undefined,onClick:()=>onSelect(p)},p.name))
+        : h("p",{className:"cp-muted"},"Нет профилей."),
+      h("button",{className:"cp-button cp-button--primary",onClick:onNew},"Новый профиль"),
+      h("button",{className:"cp-button",disabled:!profiles.length,onClick:onNewClient},"Аккаунт клиента"),
+      h("a",{className:"cp-button",href:"/account#owner"},"Карточка, приглашения и восстановление")));
+}
+function AdminMore({onNavigate}) {
+  return h("section",{className:"cp-stack"},h("h1",{className:"cp-title"},"Ещё"),
+    ...ADMIN_ITEMS.filter(i=>!ADMIN_MOBILE.some(m=>m.id===i.id)).map(i=>
+      h("button",{key:i.id,className:"cp-button",onClick:()=>onNavigate(i.id)},i.label)));
 }
 
 // ── Admin error console (Трек C) ─────────────────────────────────────────────
@@ -2596,6 +2608,14 @@ function ErrorConsole({ profiles, onGoToProfile }) {
   const [channel, setChannel] = useState("");
   const [level, setLevel] = useState("");
   const [period, setPeriod] = useState("7d");
+  const [loadedKey,setLoadedKey]=useState(null);
+  const [busy,setBusy]=useState(true);
+  const [attempt,setAttempt]=useState(0);
+  const flight=useRef(0);
+  const scopeKey=JSON.stringify([onlyProblems,profileId,channel,level,period,attempt]);
+  const scopeRef=useRef(scopeKey); scopeRef.current=scopeKey;
+  const moreBusy=useRef(false);
+  const ready=loadedKey===scopeKey;
 
   // Строка query из активных фильтров (без курсора). from_time считается по пресету.
   const filterQS = useCallback((extra = {}) => {
@@ -2610,60 +2630,51 @@ function ErrorConsole({ profiles, onGoToProfile }) {
     return p.toString();
   }, [onlyProblems, profileId, channel, level, period]);
 
-  const load = useCallback(async () => {
-    setErr(null);
-    try {
-      const [feed, sum] = await Promise.all([
-        api.get(`/api/admin/logs?${filterQS({ limit: LOG_PAGE })}`),
-        api.get(`/api/admin/logs/summary${periodFrom(period) ? `?from_time=${encodeURIComponent(periodFrom(period))}` : ""}`),
-      ]);
-      setRows(feed);
-      setMore(feed.length === LOG_PAGE);
-      setSummary(sum);
-    } catch (ex) { setErr(ex.message); }
-  }, [filterQS, period]);
+  useEffect(() => {
+    const current=++flight.current;
+    const valid=()=>flight.current===current&&scopeRef.current===scopeKey;
+    setBusy(true);setErr(null);setLoadedKey(null);setRows([]);setSummary(null);setMore(false);
+    moreBusy.current=false;
+    const from=periodFrom(period);
+    Promise.all([
+      api.get(`/api/admin/logs?${filterQS({ limit: LOG_PAGE })}`),
+      api.get(`/api/admin/logs/summary${from ? `?from_time=${encodeURIComponent(from)}` : ""}`),
+    ]).then(([feed,sum])=>{
+      if(!valid())return;
+      if(!Array.isArray(feed)||!Array.isArray(sum?.channels)||!Number.isInteger(sum?.clients_with_problems))
+        throw Error("Некорректный ответ диагностики");
+      setRows(feed);setMore(feed.length===LOG_PAGE);setSummary(sum);
+      setLoadedKey(scopeKey);
+    }).catch(()=>{
+      if(valid()){setErr("Не удалось загрузить диагностику. Повторите обновление.");setLoadedKey(scopeKey);}
+    }).finally(()=>{if(valid())setBusy(false);});
+    return ()=>{++flight.current;};
+  },[scopeKey,filterQS,period]);
 
-  // Инкремент: тянем только записи новее самого свежего курсора (since).
-  const loadDelta = useCallback(async () => {
-    if (rows.length === 0) return load();
-    try {
-      const fresh = await api.get(`/api/admin/logs?${filterQS({ since: rows[0].cursor, limit: LOG_PAGE })}`);
-      if (fresh.length) {
-        setRows(prev => [...fresh, ...prev]);
-        api.get(`/api/admin/logs/summary${periodFrom(period) ? `?from_time=${encodeURIComponent(periodFrom(period))}` : ""}`).then(setSummary).catch(() => {});
-      }
-    } catch (_) {}
-  }, [filterQS, period, rows, load]);
+  function refresh(){setAttempt(x=>x+1);}
 
   async function loadMore() {
+    if(!ready||busy||moreBusy.current||!rows.length)return;
+    const current=flight.current;
+    const valid=()=>flight.current===current&&scopeRef.current===scopeKey;
+    moreBusy.current=true;setBusy(true);setErr(null);
     try {
-      const older = await api.get(`/api/admin/logs?${filterQS({ before: rows[rows.length-1].cursor, limit: LOG_PAGE })}`);
-      setRows(prev => [...prev, ...older]);
-      setMore(older.length === LOG_PAGE);
-    } catch (ex) { setErr(ex.message); }
+      const older=await api.get(`/api/admin/logs?${filterQS({before:rows[rows.length-1].cursor,limit:LOG_PAGE})}`);
+      if(!valid())return;
+      if(!Array.isArray(older))throw Error("Invalid page");
+      setRows(prev=>{const ids=new Set(prev.map(r=>r.id));return [...prev,...older.filter(r=>!ids.has(r.id))];});
+      setMore(older.length===LOG_PAGE);
+    }catch(_){if(valid())setErr("Не удалось загрузить следующую страницу.");}
+    finally{if(valid()){moreBusy.current=false;setBusy(false);}}
   }
-
-  // Перезагрузка при смене фильтров.
-  useEffect(() => { load(); }, [load]);
-
-  // Поллинг только при видимой вкладке (Page Visibility): инкремент каждые 15 сек.
-  useEffect(() => {
-    let timer = null;
-    const start = () => { if (!timer) timer = setInterval(loadDelta, 15000); };
-    const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
-    const onVis = () => {
-      if (document.visibilityState === "visible") { loadDelta(); start(); } else stop();
-    };
-    document.addEventListener("visibilitychange", onVis);
-    if (document.visibilityState === "visible") start();
-    return () => { document.removeEventListener("visibilitychange", onVis); stop(); };
-  }, [loadDelta]);
 
   return h("div", null,
     h("h1", { className: "page-title" }, "Консоль ошибок"),
     h("p", { className: "page-subtitle" }, "ПРОБЛЕМЫ ПО ВСЕМ КЛИЕНТАМ"),
+    h("button",{className:"btn btn-ghost btn-sm",onClick:refresh},"Обновить диагностику"),
+    h("p",{className:"form-hint"},"Сводка по всем клиентам за выбранный период. Журнал ниже учитывает фильтры. Обновление возвращает к первой странице."),
 
-    summary && h("div", { className: "console-summary" },
+    ready && summary && h("div", { className: "console-summary" },
       h("div", { className: "console-stat" },
         h("span", { className: "console-stat-num" }, summary.clients_with_problems),
         h("span", { className: "console-stat-label" }, "клиентов с проблемами"),
@@ -2700,8 +2711,9 @@ function ErrorConsole({ profiles, onGoToProfile }) {
       ),
     ),
 
-    err && h(Alert, { type: "error" }, err),
-    rows.length === 0 && !err
+    !ready ? h("p",{role:"status"},"Загружаем диагностику…") : null,
+    ready && err && h(Alert, { type: "error" }, err),
+    !ready ? null : rows.length === 0 && !err && !busy
       ? h("div", { className: "empty-state" },
           h("span", { className: "empty-icon" }, "✓"),
           h("h2", { className: "empty-title" }, "Проблем не найдено"),
@@ -2709,8 +2721,8 @@ function ErrorConsole({ profiles, onGoToProfile }) {
       : h("div", { className: "log-rows" },
           rows.map(row => h(LogRow, { key: row.id, row, onGoToProfile })),
         ),
-    more && h("div", { className: "report-more" },
-      h("button", { className: "btn btn-ghost btn-sm", onClick: loadMore }, "Показать ещё"),
+    ready && more && h("div", { className: "report-more" },
+      h("button", { className: "btn btn-ghost btn-sm", disabled:busy, onClick: loadMore }, busy?"Загружаем…":"Показать ещё"),
     ),
   );
 }
@@ -2722,10 +2734,14 @@ function ErrorConsole({ profiles, onGoToProfile }) {
 const OUTCOME_META = {
   done:          { cls: "success", label: "Опубликовано" },
   submitted:     { cls: "warning", label: "Отправлено, подтверждение недоступно" },
-  attempting:    { cls: "info",    label: "Публикую…" },
-  failed:        { cls: "error",   label: "Ошибка" },
-  needs_relogin: { cls: "warning", label: "Нужен ре-логин" },
+  attempting:    { cls: "info",    label: "Выполняется" },
+  queued:        { cls: "info",    label: "В очереди" },
+  new:           { cls: "info",    label: "Ожидает" },
+  failed:        { cls: "error",   label: "Не опубликовано" },
+  needs_relogin: { cls: "warning", label: "Нужен повторный вход" },
+  unknown:       { cls: "warning", label: "Результат неизвестен" },
 };
+const outcomeMeta = status => Object.hasOwn(OUTCOME_META,status) ? OUTCOME_META[status] : OUTCOME_META.unknown;
 
 // ADVISORY UX ONLY: lets the form grey out targets and show a video badge before upload.
 // The SERVER decides eligibility (content/media_kind.py detect_media_kind + the publish gate).
@@ -3031,7 +3047,7 @@ function PlatformTargets({ targets, selected, onToggle, setSelected }) {
 }
 
 function OutcomeCard({ o, onRetry, retrying }) {
-  const meta = OUTCOME_META[o.status] || { cls: "info", label: o.status };
+  const meta = outcomeMeta(o.status);
   const canRetry = o.status === "failed" || o.status === "needs_relogin";
   // Telegraph: external_id — это URL статьи (квитанция). Показываем ссылкой, а не id.
   const articleUrl = o.channel === "telegraph" && o.external_id && /^https?:\/\//.test(o.external_id)
@@ -3059,26 +3075,50 @@ function OutcomeCard({ o, onRetry, retrying }) {
       className: "btn btn-ghost btn-sm mt-2", href: o.url,
       target: "_blank", rel: "noopener noreferrer",
     }, "↗ Открыть канал"),
-    canRetry && h("button", {
+    canRetry && onRetry && h("button", {
       className: "btn btn-ghost btn-sm mt-2", onClick: () => onRetry(o), disabled: retrying,
     }, retrying ? h(Spinner) : null, retrying ? " Повторяю…" : "Повторить только его"),
   );
 }
 
-function ScheduleModal({ onClose, onConfirm }) {
-  const now = new Date(Date.now() + 3600_000);
-  const pad = (n) => String(n).padStart(2, "0");
-  const local = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  const [when, setWhen] = useState(local);
+function ScheduleModal({ base, onClose, onConfirm, initialTime }) {
+  const time = window.CrosspostTime;
+  const [zone, setZone] = useState(null);
+  const [draftZone, setDraftZone] = useState(time.deviceZone());
+  const [when, setWhen] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    time.get(base).then(z => { if (active) { setZone(z); if (z) setDraftZone(z); if(initialTime?.zone===z) setWhen(initialTime.wall); } })
+      .catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [base]);
+  async function saveZone() {
+    setBusy(true); setError("");
+    try { setZone(await time.set(base, draftZone.trim())); setWhen(""); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
+  async function confirm() {
+    setBusy(true); setError("");
+    try { const instant = await time.resolve(base, when, zone); onConfirm(instant); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }
   return h(Modal, { title: "Запланировать публикацию", onClose },
     h("div", { className: "form-group" },
+      h("label", { className: "form-label" }, "Часовой пояс профиля"),
+      h("input", { className: "form-input", value: draftZone, onChange: e => setDraftZone(e.target.value) }),
+      h("button", { className: "btn btn-ghost", disabled: busy || !draftZone.trim(), onClick: saveZone }, "Сохранить часовой пояс"),
+      h("p", { className: "form-hint" }, zone ? "Выбор времени: " + zone : "Подтвердите часовой пояс. Предложен пояс устройства."),
       h("label", { className: "form-label", htmlFor: "sched-when" }, "Дата и время"),
       h("input", { id: "sched-when", className: "form-input", type: "datetime-local",
-        value: when, onChange: (e) => setWhen(e.target.value) }),
-      h("p", { className: "form-hint" }, "Пост уйдёт сам в указанное время (местное). Планировщик публикует по расписанию."),
+        value: when, disabled: !zone || busy || draftZone.trim() !== zone, onChange: e => setWhen(e.target.value) }),
+      error && h("p", { className: "outcome-err", role: "alert" }, error),
     ),
     h("div", { className: "flex-gap mt-2" },
-      h("button", { className: "btn btn-primary", onClick: () => onConfirm(when), disabled: !when }, "Сохранить в план"),
+      h("button", { className: "btn btn-primary", onClick: confirm, disabled: busy || !when || !zone || draftZone.trim() !== zone }, "Сохранить в план"),
       h("button", { className: "btn btn-ghost", onClick: onClose }, "Отмена"),
     ),
   );
@@ -3109,7 +3149,7 @@ function BlockPreview({ profileId, text }) {
       try {
         const fd = new FormData();
         fd.append("text", text);
-        const resp = await fetch(
+        const resp = await window.CrosspostRequest.fetch(
           `/api/profiles/${profileId}/publish/preview-blocks`,
           { method: "POST", body: fd, signal: ctrl.signal }
         );
@@ -3168,7 +3208,14 @@ function BlockPreview({ profileId, text }) {
   );
 }
 
-function PublishView({ profile }) {
+const TargetToolbar=window.CrosspostEditorTargets.createToolbar(h);
+function useExternalSources() {
+  return window.CrosspostEditorPolicy.usePolicy({useState,useEffect}).externalSources;
+}
+
+function PublishView({ profile, user, scheduleIntent, onIntentDismiss, reuseText, onReuseDismiss }) {
+  const editorPolicy = window.CrosspostEditorPolicy.usePolicy({useState,useEffect});
+  const externalSources = editorPolicy.externalSources;
   const [contentType, setContentType] = useState("post"); // "post" | "article"
   const [text, setText] = useState("");
   const [articleTitle, setArticleTitle] = useState("");
@@ -3183,6 +3230,11 @@ function PublishView({ profile }) {
   const [uploadProgress, setUploadProgress] = useState(null); // 0-100 | null
   const [targets, setTargets] = useState(null);
   const [selected, setSelected] = useState(new Set());
+  const selectionRef=useRef(selected); selectionRef.current=selected;
+  const [targetState, setTargetState] = useState('loading');
+  const [removedTargets,setRemovedTargets]=useState([]);
+  const targetFence = useRef(window.CrosspostEditorTargets.latest());
+  const mediaFence = useRef(window.CrosspostEditorTargets.latest());
   const [outcomes, setOutcomes] = useState(null);
   const [pubId, setPubId] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -3191,20 +3243,68 @@ function PublishView({ profile }) {
   const [report, setReport] = useState([]);
   const [reportMore, setReportMore] = useState(false);  // есть ли ещё старые страницы
   const [showSchedule, setShowSchedule] = useState(false);
+  const [modalIntent,setModalIntent]=useState(null);
   const [alert, setAlert] = useState(null);
   const base = `/api/profiles/${profile.id}`;
+  const ops = window.CrosspostOperations;
+  const opScope = ops.scope(user, profile.id);
+  const [pendingOperation, setPendingOperation] = useState(() => ops.pending(opScope));
+  const [receipt, setReceipt] = useState(null);
+  const operationBusy = useRef(false);
+  async function checkOperation() {
+    if (operationBusy.current) return;
+    try { setReceipt(await ops.recover(opScope, base)); }
+    catch (e) { setAlert({type: "error", text: e.message}); }
+  }
+  async function acknowledgeOperation() {
+    const matched = draft.markRecovered(receipt);
+    await ops.acknowledge(opScope, receipt);
+    setPendingOperation(ops.pending(opScope)); setReceipt(null);
+    if (!matched) draft.reload();
+    loadScheduled();
+  }
+
+  const [mediaMissing, setMediaMissing] = useState(false);
+  const draft = window.CrosspostDraft.useDraft({useState,useRef,useEffect}, {
+    base, actor: user.id, paused: busy, mediaIdentity: mediaFile || mediaUrl,
+    data: {content_type:contentType,text,article_title:articleTitle,article_text:articleText,link_phrase:linkPhrase,targets:[...selected],media_required:!!mediaFile||!!mediaUrl.trim()||mediaMissing},
+    hydrate: value => {
+      setContentType(value.content_type); setText(value.text); setArticleTitle(value.article_title);
+      setArticleText(value.article_text); setLinkPhrase(value.link_phrase); setSelected(new Set(value.targets));
+      mediaFence.current.invalidate(); clearTimeout(mediaDebounceRef.current);
+      setMediaFile(null); setMediaUrl(''); setMediaThumb(null); setMediaMissing(value.media_required);
+    }
+  });
 
   const hasVideo = (mediaFile && isVideoFile(mediaFile)) || isVideoUrl(mediaUrl);
+  const previewRef=window.CrosspostEditorPreview.usePreview({useRef,useEffect},{
+    text,title:articleTitle,article:articleText,articleMode:contentType==="article",
+    media:mediaMissing?"missing":hasVideo?"video":mediaFile?"file":mediaUrl.trim()?"file":"none",
+    targets:(targets||[]).filter(t=>t.eligible&&selected.has(selKey(t.channel,t.target_id)))
+      .map(t=>({title:t.title,platform_title:t.platform_title,channel:t.channel})),targetState
+  });
 
   const loadTargets = useCallback(async (hv) => {
+    const current = targetFence.current.begin();
+    setTargetState('loading');
     const videoFlag = hv != null ? hv : ((mediaFile && isVideoFile(mediaFile)) || isVideoUrl(mediaUrl));
     try {
       const t = await api.get(`${base}/publish/targets?content_type=${contentType}&has_video=${videoFlag ? "true" : "false"}`);
+      if (!current()) return;
+      if (!Array.isArray(t)) throw new Error("invalid targets");
       setTargets(t);
-      // Отсеять выбор, ставший недоступным (цель удалили / канал отвалился).
-      setSelected((prev) => new Set([...prev].filter((k) =>
-        t.find((x) => selKey(x.channel, x.target_id) === k && x.eligible))));
-    } catch (ex) { setAlert({ type: "error", text: ex.message }); }
+      const lost=window.CrosspostEditorTargets.intersection(selectionRef.current,t,x=>selKey(x.channel,x.target_id)).removed;
+      setRemovedTargets(lost.map(k=>{
+        const target=t.find(x=>selKey(x.channel,x.target_id)===k);
+        return (target?.target_name||target?.title||k)+": цель больше не доступна";
+      }));
+      setSelected(prev => new Set(window.CrosspostEditorTargets.intersection(
+        prev, t, x => selKey(x.channel, x.target_id)
+      ).retained));
+      setTargetState("ready");
+    } catch {
+      if (current()) setTargetState("error");
+    }
   }, [base, contentType, mediaFile, mediaUrl]);
 
   const loadScheduled = useCallback(async () => {
@@ -3249,7 +3349,9 @@ function PublishView({ profile }) {
     } catch (_) {}
   }, [base]);
 
-  useEffect(() => { loadTargets(); loadScheduled(); loadReportInitial(); }, [loadTargets, loadScheduled, loadReportInitial]);
+  useEffect(() => { if (draft.loaded) loadTargets(); return () => targetFence.current.invalidate(); }, [loadTargets, draft.loaded]);
+  useEffect(() => { loadScheduled(); loadReportInitial(); }, [loadScheduled, loadReportInitial]);
+  useEffect(() => () => { mediaFence.current.invalidate(); clearTimeout(mediaDebounceRef.current); }, []);
 
   // Поллинг без перезагрузки: планировщик — фоновый процесс, отправляет посты сам.
   // Очередь меняется часто → поллим каждые 10 сек; журнал — только инкремент (since).
@@ -3268,6 +3370,7 @@ function PublishView({ profile }) {
   }, [loadScheduled, loadReportDelta]);
 
   function toggle(t) {
+    if (targetState !== "ready") return;
     const k = selKey(t.channel, t.target_id);
     setSelected((prev) => {
       const next = new Set(prev);
@@ -3277,14 +3380,19 @@ function PublishView({ profile }) {
   }
 
   function onMediaFileChange(f) {
-    setMediaFile(f);
+    mediaFence.current.invalidate(); clearTimeout(mediaDebounceRef.current);
+    targetFence.current.invalidate(); setTargetState('loading');
+    setMediaFile(f); setMediaMissing(false);
     if (f) { setMediaUrl(""); setMediaThumb(null); setMediaErr(""); }
     // reload targets with updated video flag
     loadTargets(f ? isVideoFile(f) : false);
   }
 
   function onMediaUrlChange(url) {
-    setMediaUrl(url);
+    if (!externalSources) return;
+    const current = mediaFence.current.begin();
+    targetFence.current.invalidate(); setTargetState('loading');
+    setMediaUrl(url); if (url.trim()) setMediaMissing(false);
     setMediaThumb(null);
     setMediaErr("");
     clearTimeout(mediaDebounceRef.current);
@@ -3301,13 +3409,12 @@ function PublishView({ profile }) {
     mediaDebounceRef.current = setTimeout(async () => {
       try {
         const fd = new FormData(); fd.append("image", url.trim());
-        const r = await fetch(`${base}/publish/resolve-media`, { method: "POST", body: fd });
-        if (r.ok) { setMediaThumb(await r.json()); }
-        else {
-          const b = await r.json().catch(() => ({ detail: r.statusText }));
-          setMediaErr(b.detail || "Не удалось загрузить изображение");
-        }
-      } catch (ex) { setMediaErr(ex.message); }
+        const r = await window.CrosspostRequest.fetch(`${base}/publish/resolve-media`, { method: "POST", body: fd });
+        const b = await r.json().catch(() => null);
+        if (!current()) return;
+        if (r.ok && b) setMediaThumb(b);
+        else setMediaErr("Не удалось загрузить изображение");
+      } catch { if (current()) setMediaErr("Не удалось загрузить изображение"); }
     }, 600);
   }
 
@@ -3331,7 +3438,15 @@ function PublishView({ profile }) {
   const hasContent = contentType === "article"
     ? articleTitle.trim().length > 0 && articleText.trim().length > 0
     : text.trim().length > 0 || mediaFile != null || mediaUrl.trim().length > 0;
-  const canSend = selected.size > 0 && hasContent && !busy;
+  const actionHint = busy ? "Выполняется операция…" :
+    pendingOperation ? "Проверьте результат предыдущей операции." :
+    !hasContent ? (contentType==="article"?"Добавьте заголовок и текст статьи.":"Добавьте текст или файл.") :
+    mediaMissing ? "Восстановите или удалите вложение." :
+    !externalSources&&mediaUrl.trim() ? "Загрузка по ссылке недоступна." :
+    targetState!=="ready" ? "Дождитесь проверки доступных площадок." :
+    selected.size===0 ? "Выберите хотя бы одну площадку." :
+    !draft.canSend ? draft.label : "";
+  const canSend = !actionHint;
 
   function validateArticle() {
     if (contentType !== "article") return true;
@@ -3340,11 +3455,14 @@ function PublishView({ profile }) {
     return true;
   }
 
-  function postFormWithProgress(url, fd) {
+  async function postFormWithProgress(url, fd, headers) {
+    const proof = await window.CrosspostRequest.proof();
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", url);
       xhr.withCredentials = true;
+      Object.entries(headers).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+      if (proof) xhr.setRequestHeader("X-CSRF-Token", proof);
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable) setUploadProgress(Math.round(e.loaded / e.total * 100));
       };
@@ -3364,18 +3482,32 @@ function PublishView({ profile }) {
   }
 
   async function publishNow() {
-    if (!validateArticle()) return;
+    if (!editorPolicy.live || operationBusy.current || !canSend || !validateArticle()) return;
+    const submittedDraft = draft.capture();
+    if (!submittedDraft) return;
+    operationBusy.current = true;
     setBusy(true); setAlert(null); setOutcomes(null); setUploadProgress(hasVideo ? 0 : null);
     try {
-      const res = await postFormWithProgress(`${base}/publish`, buildForm());
+      const res = await ops.run(opScope, async headers => {
+        const value = await postFormWithProgress(`${base}/publish`, buildForm(), headers);
+        if (!value?.publication_id || !Array.isArray(value.outcomes) || !value.outcomes.length)
+          throw new Error("Результат неизвестен.");
+        return value;
+      }, ops.publicationExpectation([...selected].map(parseSelKey), contentType === "article" && !!articleText.trim()), submittedDraft);
+      draft.markRecorded(submittedDraft);
       setPubId(res.publication_id);
       setOutcomes(res.outcomes);
+      if (window.CrosspostDraft.confirmed(res.outcomes)) {
+        if (await draft.clearSubmitted(submittedDraft)) await ops.complete(opScope, res);
+        else setAlert({type:"error", text:"Публикация подтверждена, но черновик не очищен. Проверьте изменения."});
+      } else setAlert({type:"error", text:"Не все публикации подтверждены. Черновик сохранён."});
       loadTargets();
     } catch (ex) { setAlert({ type: "error", text: ex.message }); }
-    finally { setBusy(false); setUploadProgress(null); }
+    finally { operationBusy.current = false; setPendingOperation(ops.pending(opScope)); setBusy(false); setUploadProgress(null); }
   }
 
   async function retry(o) {
+    if (!editorPolicy.live) return;
     const k = selKey(o.channel, o.target);
     setRetryCh(k);
     try {
@@ -3388,51 +3520,79 @@ function PublishView({ profile }) {
   }
 
   async function doSchedule(whenLocal) {
-    if (!validateArticle()) { setShowSchedule(false); return; }
+    if (operationBusy.current || !canSend || !validateArticle()) { setShowSchedule(false); return; }
+    const submittedDraft = draft.capture();
+    if (!submittedDraft) return;
+    if (contentType === 'post' && mediaUrl.trim()) { setShowSchedule(false); setAlert({type: "error", text: "Для защищённого планирования загрузите файл напрямую."}); return; }
+    operationBusy.current = true;
     setShowSchedule(false); setBusy(true); setAlert(null); setUploadProgress(hasVideo ? 0 : null);
     try {
       // naive-local (без Z): исполнитель сравнивает по локальному времени.
-      await postFormWithProgress(`${base}/scheduled`, buildForm({ scheduled_at: whenLocal }));
-      setAlert({ type: "success", text: "Пост запланирован." });
-      setText(""); setArticleTitle(""); setArticleText(""); setLinkPhrase(""); setMediaFile(null); setOutcomes(null); setTitleErr("");
-      setMediaUrl(""); setMediaThumb(null); setMediaErr("");
+      const post = await ops.run(opScope, async headers => {
+        const value = await postFormWithProgress(`${base}/scheduled`, buildForm({ scheduled_at: whenLocal }), {...headers, "X-Schedule-Time-Contract": "utc-v1"});
+        if (!value?.id) throw new Error("Результат неизвестен.");
+        return value;
+      }, {kind:"scheduled"}, submittedDraft);
+      draft.markRecorded(submittedDraft);
+      if (!post?.id || !["scheduled","pending_approval"].includes(post.status)) throw new Error("Создание поста не подтверждено. Черновик сохранён.");
+      const cleared = await draft.clearSubmitted(submittedDraft);
+      if (cleared) await ops.complete(opScope, post);
+      setAlert({ type: "success", text: cleared ? "Пост запланирован." : "Пост создан, но черновик не очищен. Проверьте изменения." });
       loadScheduled();
     } catch (ex) { setAlert({ type: "error", text: ex.message }); }
-    finally { setBusy(false); setUploadProgress(null); }
+    finally { operationBusy.current = false; setPendingOperation(ops.pending(opScope)); setBusy(false); setUploadProgress(null); }
   }
 
   const eligibleCount = (targets || []).filter((t) => t.eligible).length;
+  const selectionSummary=window.CrosspostEditorTargets.selection(selected,targets||[],t=>selKey(t.channel,t.target_id),targetState);
+  const selectionLocked=busy||!!pendingOperation||!["ready","saved"].includes(draft.status);
 
+  if (!draft.loaded) return h("div", {role:"status"}, draft.label, draft.status !== "loading" && h("button", {className:"btn btn-ghost", onClick:draft.retry}, "Повторить"));
   return h("div", null,
     h("h1", { className: "page-title" }, "Публикация"),
+    h("p", {role:"status"}, draft.label, ["conflict","save-error","auth"].includes(draft.status) && h("button", {className:"btn btn-ghost", onClick:draft.retry}, "Проверить сохранение")),
+    draft.status === "rejected" && !pendingOperation && h("button", {className:"btn btn-ghost", onClick:draft.renewRejected}, "Продолжить редактирование"),
+    draft.status === "recorded" && !pendingOperation && h("button", {className:"btn btn-ghost", onClick:draft.startNew}, "Новый пост"),
+    mediaMissing && h("div", {role:"alert", className:"form-hint"}, externalSources ? "Медиа не восстановлено. Выберите файл или ссылку заново. " : "Медиа не восстановлено. Выберите файл заново. ", h("button", {className:"btn btn-ghost", onClick:() => setMediaMissing(false)}, "Без вложения")),
     h("p", { className: "page-subtitle" }, `ПРОФИЛЬ · ${profile.name}`),
+    targetState === "loading" && h("p", {role: "status"}, "Проверяем каналы…"),
+    targetState === "error" && h("div", {role: "alert"}, "Не удалось загрузить каналы. ", h("button", {className:"btn btn-ghost", onClick: () => loadTargets()}, "Повторить")),
+    targetState === "ready" && eligibleCount === 0 && h("p", null, "Нет доступных каналов."),
 
     // Content type switch
     h("div", { className: "ctype-switch" },
       h("button", {
         type: "button", className: `ctype-btn ${contentType === "post" ? "active" : ""}`,
-        onClick: () => { setContentType("post"); setSelected(new Set()); setTitleErr(""); },
+        onClick: () => { if (contentType === "post") return; targetFence.current.invalidate(); setTargetState("loading"); setContentType("post"); setTitleErr(""); },
       }, "Пост"),
       h("button", {
         type: "button", className: `ctype-btn ${contentType === "article" ? "active" : ""}`,
-        onClick: () => { setContentType("article"); setSelected(new Set()); setTitleErr(""); },
+        onClick: () => { if (contentType === "article") return; targetFence.current.invalidate(); setTargetState("loading"); setContentType("article"); setTitleErr(""); },
       }, "Статья"),
     ),
 
+    reuseText && h("div",{className:"cp-panel cp-stack"},
+      h("h2",null,"Текст из истории"),
+      h("p",{className:"cp-muted"},"Копируется только текст. Площадки, файлы и время не переносятся. Существующий черновик не заменяется."),
+      h("p",{className:"cp-preview-text"},reuseText.slice(0,200)),
+      h("button",{className:"cp-button",disabled:!draft.loaded||draft.dirty||!["ready","saved"].includes(draft.status)||busy||!!pendingOperation||contentType!=="post"||!!text||!!articleTitle||!!articleText||!!linkPhrase||!!mediaFile||!!mediaUrl||mediaMissing||selected.size>0,
+        onClick:()=>{setText(reuseText);onReuseDismiss();}},"Вставить в пустой черновик"),
+      h("button",{className:"cp-button",onClick:onReuseDismiss},"Не использовать текст")),
     // Контент
     h("div", { className: "form-panel", style: { maxWidth: "100%" } },
 
       // ── Пост ──────────────────────────────────────────────────────────────
       contentType === "post" && h("div", null,
         h("textarea", {
-          className: "form-input", rows: 4, placeholder: "Текст поста…",
+          className: "form-input", rows: 4, "aria-label":"Текст поста", placeholder: "Текст поста…",
           value: text, onChange: (e) => setText(e.target.value),
           style: { resize: "vertical", fontFamily: "var(--font-ui)" },
         }),
         h("div", { className: "mt-2" },
           h(MediaPicker, { file: mediaFile, onChange: onMediaFileChange }),
-          h("p", { className: "media-url-divider" }, "или по ссылке:"),
-          h("div", { className: "sched-media-input-row" },
+          !externalSources && h("p", {className:"form-hint"}, "Загрузите файл напрямую. Удалённые источники недоступны."),
+          externalSources && h("p", { className: "media-url-divider" }, "или по ссылке:"),
+          externalSources && h("div", { className: "sched-media-input-row" },
             h("input", {
               className: "form-input mono", type: "text", value: mediaUrl,
               placeholder: "https://… · диск.яндекс.рф/… · имя_файла.jpg (или .mp4)",
@@ -3481,7 +3641,7 @@ function PublishView({ profile }) {
           h("textarea", {
             id: "art-body",
             className: "form-input", rows: 10,
-            placeholder: "Текст статьи. Пустая строка между абзацами — разрыв блока.\nСтрока только с http-ссылкой становится блоком изображения.",
+            placeholder: externalSources ? "Текст статьи. Пустая строка между абзацами — разрыв блока.\nСтрока только с http-ссылкой становится блоком изображения." : "Текст статьи. Изображения по отдельным ссылкам недоступны.",
             value: articleText, onChange: (e) => setArticleText(e.target.value),
             style: { resize: "vertical", fontFamily: "var(--font-ui)" },
           }),
@@ -3506,7 +3666,9 @@ function PublishView({ profile }) {
 
     // Каналы
     h("p", { className: "section-title" }, "Куда публикуем"),
-    targets === null
+    targetState==="ready"&&h(TargetToolbar,{summary:selectionSummary,locked:selectionLocked,onSelect:keys=>{if(!selectionLocked)setSelected(new Set(keys));}}),
+    targetState==="ready"&&removedTargets.length>0&&h("p",{className:"cp-status--warning"},"Исключены: "+removedTargets.join("; ")),
+    targetState === "error" ? null : targets === null || targetState === "loading"
       ? h("div", { className: "flex-gap" }, h(Spinner), h("span", { className: "text-3" }, "Загружаю каналы…"))
       : eligibleCount === 0
         ? h("div", { className: "empty-inline" },
@@ -3515,18 +3677,27 @@ function PublishView({ profile }) {
               : "Нет доступных каналов. Подключите канал во вкладке «Каналы» — здесь появятся активные.")
         : h(PlatformTargets, { targets, selected, onToggle: toggle, setSelected }),
 
+    pendingOperation && h("div", {className:"form-panel", role:"status"},
+      h("p", null, "Есть незавершённая операция. Повторная отправка заблокирована."),
+      h("button", {className:"btn btn-ghost", disabled:busy, onClick:checkOperation}, "Проверить результат"),
+      receipt && h("p", null, receipt.message),
+      receipt?.known && h("button", {className:"btn btn-ghost", disabled:busy, onClick:acknowledgeOperation}, "Результат проверен"),
+    ),
+    h("details",{ref:previewRef,className:"cp-panel cp-editor-preview"}),
+    scheduleIntent && h("div",{className:"cp-panel cp-stack"},
+      h("p",null,"Выбрано в календаре: "+scheduleIntent.wall.replace("T"," ")+" · "+scheduleIntent.zone),
+      h("button",{className:"cp-button cp-button--primary",disabled:!canSend,onClick:()=>{setModalIntent(scheduleIntent);setShowSchedule(true);onIntentDismiss();}},"Запланировать на выбранное время"),
+      h("button",{className:"cp-button",onClick:onIntentDismiss},"Убрать выбранное время")),
+    !editorPolicy.live && h("p",{className:"form-hint",role:"status"},
+      editorPolicy.kind==="error"?"Не удалось проверить разрешение отправки. Планирование доступно.":editorPolicy.kind==="loading"?"Проверяем разрешение отправки…":"Реальная отправка отключена. Можно сохранить и запланировать пост.",
+      editorPolicy.kind==="error"&&h("button",{className:"btn btn-ghost btn-sm",onClick:editorPolicy.reload},"Обновить разрешения")),
+    actionHint && h("p",{id:"admin-action-hint",className:"cp-muted",role:"status"},actionHint),
     // Действия
     h("div", { className: "publish-actions" },
-      h("button", { className: "btn btn-primary", onClick: publishNow, disabled: !canSend },
+      h("button", { className: "btn btn-primary", onClick: publishNow, "aria-describedby":actionHint?"admin-action-hint":undefined, disabled: !canSend || !editorPolicy.live },
         busy && h(Spinner), busy ? "Публикую…" : "Опубликовать сейчас"),
-      h("button", { className: "btn btn-ghost", onClick: () => setShowSchedule(true), disabled: !canSend },
+      h("button", { className: "btn btn-ghost", onClick: () => {setModalIntent(null);setShowSchedule(true);}, disabled: !canSend },
         "Запланировать"),
-      selected.size === 0 && targets && eligibleCount > 0
-        ? h("span", { className: "hint-inline" }, "выберите канал")
-        : !hasContent
-          ? h("span", { className: "hint-inline" },
-              contentType === "article" ? "добавьте заголовок и текст" : "добавьте текст или фото")
-          : null,
     ),
     alert && h(Alert, { type: alert.type }, alert.text),
 
@@ -3535,7 +3706,7 @@ function PublishView({ profile }) {
       h("p", { className: "section-title", style: { marginTop: "24px" } }, "Результат по каналам"),
       h("div", { className: "outcome-grid" },
         outcomes.map((o) => h(OutcomeCard, {
-          key: selKey(o.channel, o.target), o, onRetry: retry,
+          key: selKey(o.channel, o.target), o, onRetry: editorPolicy.live ? retry : null,
           retrying: retryCh === selKey(o.channel, o.target),
         }))),
     ),
@@ -3546,7 +3717,7 @@ function PublishView({ profile }) {
     // Журнал планировщика — что он уже отправил (обновляется сам, без перезагрузки)
     h(SchedulerReport, { base, items: report, hasMore: reportMore, onMore: loadReportMore, onRefresh: loadReportInitial }),
 
-    showSchedule && h(ScheduleModal, { onClose: () => setShowSchedule(false), onConfirm: doSchedule }),
+    showSchedule && h(ScheduleModal, { base, initialTime:modalIntent, onClose: () => setShowSchedule(false), onConfirm: doSchedule }),
   );
 }
 
@@ -3561,11 +3732,11 @@ const REPORT_META = {
   partial: { cls: "warning", label: "Частично" },
   failed: { cls: "error", label: "Не отправлено" },
   in_progress: { cls: "info", label: "Выполняется" },
-  unknown: { cls: "info", label: "Без итогов" },
+  unknown: { cls: "warning", label: "Результат неизвестен" },
 };
 const REPORT_PAGE = 20;  // размер страницы (совпадает с limit на сервере)
 const isReportProblem = (r) =>
-  r.overall === "partial" || r.overall === "failed" || r.overall === "submitted";
+  ["partial","failed","submitted","unknown"].includes(r.overall) || !Object.hasOwn(REPORT_META,r.overall);
 const VERIFY_REASON_LABELS = { no_match: "Подтверждение публикации не найдено" };
 
 // Слить страницы журнала: дедуп по id, сортировка по курсору (published_at) — свежие
@@ -3643,7 +3814,7 @@ function ReportRow({ base, r, onRefresh }) {
     }
   }, [open, problem, shots, base, r.id]);
 
-  const meta = REPORT_META[r.overall] || REPORT_META.unknown;
+  const meta = Object.hasOwn(REPORT_META,r.overall) ? REPORT_META[r.overall] : REPORT_META.unknown;
   const when = new Date(r.cursor).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
   const preview = (r.text || "").trim() || "(без текста)";
   // Редактировать можно только failed; submitted терминален и не подлежит автоповтору.
@@ -3655,7 +3826,7 @@ function ReportRow({ base, r, onRefresh }) {
       h("span", { className: "report-preview" }, preview),
       h("span", { className: "report-chips" },
         r.outcomes.map((o) => {
-          const cm = OUTCOME_META[o.status] || { cls: "info" };
+          const cm = outcomeMeta(o.status);
           const tip = o.target_name ? `${o.channel} · ${o.target_name}` : o.channel;
           return h("span", { key: selKey(o.channel, o.target), className: `report-chip ${cm.cls}`, title: tip });
         }),
@@ -3664,7 +3835,7 @@ function ReportRow({ base, r, onRefresh }) {
     ),
     open && h("div", { className: "report-detail" },
       r.outcomes.map((o) => {
-        const cm = OUTCOME_META[o.status] || { cls: "info", label: o.status };
+        const cm = outcomeMeta(o.status);
         const shot = shots && shots[o.channel];
         const head = o.target_name ? `${o.channel} · ${o.target_name}` : o.channel;
         return h("div", { className: "report-chan-row", key: selKey(o.channel, o.target) },
@@ -3700,14 +3871,25 @@ function _schedStatusNote(status) {
   if (status === "publishing") return "Публикуется — редактирование недоступно";
   if (status === "done") return "Отправка завершена — см. статусы каналов";
   if (status === "cancelled") return "Отменено";
-  return status;
+  if (status === "pending_approval") return "На проверке у администратора";
+  return "Состояние неизвестно";
 }
 
 // Форма редактирования поста: текст, каналы, время. Используется inline в SchedItem
 // и через модальное окно из журнала (ReportRow). post — объект ScheduledOut.
 function SchedEditForm({ base, post, onSaved, onClose }) {
+  const externalSources = useExternalSources();
   const [text, setText] = useState(() => post.text);
-  const [when, setWhen] = useState(() => toLocalInput(post.scheduled_at));
+  const [zone, setZone] = useState(null);
+  const [when, setWhen] = useState("");
+  const [timeChanged, setTimeChanged] = useState(false);
+  useEffect(() => {
+    let active = true;
+    window.CrosspostTime.get(base).then(z => {
+      if (active) { setZone(z); setWhen(window.CrosspostTime.wallInput(post.scheduled_at, z)); }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [base, post.scheduled_at]);
   const [selected, setSelected] = useState(() => _channelsToSet(post.channels));
   const [targets, setTargets] = useState(null);
   // Медиа: null = не менялось (шлём без поля image), "" = удалить (не поддержано API),
@@ -3732,19 +3914,20 @@ function SchedEditForm({ base, post, onSaved, onClose }) {
     setBusy(true); setFieldErr({});
     const patch = {};
     if (text !== post.text) patch.text = text;
-    if (when !== toLocalInput(post.scheduled_at)) patch.scheduled_at = when;
+    if (timeChanged) patch.scheduled_at = when;
     const origSet = _channelsToSet(post.channels);
     if (!_setsEqual(selected, origSet))
       patch.channels = [...selected].map(parseSelKey)
         .map(({ channel, target_id }) => target_id ? { channel, target_id } : channel);
     // Медиа: шлём только если пользователь ввёл новый источник.
-    if (showImageInput && imageInput.trim()) patch.image = imageInput.trim();
+    if (externalSources && showImageInput && imageInput.trim()) patch.image = imageInput.trim();
     if (!Object.keys(patch).length) { onClose?.(); setBusy(false); return; }
     try {
+      if (timeChanged) patch.scheduled_at = await window.CrosspostTime.resolve(base, when, zone);
       // Используем fetch напрямую — нужен статус-код для различения 409/422/404.
-      const r = await fetch(`${base}/scheduled/${post.id}`, {
+      const r = await window.CrosspostRequest.fetch(`${base}/scheduled/${post.id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Schedule-Time-Contract": "utc-v1" },
         body: JSON.stringify(patch),
       });
       if (r.ok) { onSaved?.(); return; }
@@ -3770,9 +3953,10 @@ function SchedEditForm({ base, post, onSaved, onClose }) {
 
   return h("div", { className: "sched-edit-form" },
     h("div", { className: "sched-edit-field" },
-      h("label", { className: "form-label" }, "Время публикации"),
-      h("input", { className: "form-input", type: "datetime-local", value: when,
-        onChange: (e) => setWhen(e.target.value), style: { maxWidth: "220px" } }),
+      h("label", { className: "form-label" }, "Время публикации · " + (zone || "пояс не настроен")),
+      post.time_basis !== "utc" && h("p", {className: "form-hint"}, "Старое время сервера. При изменении выберите время в поясе профиля."),
+      h("input", { className: "form-input", type: "datetime-local", value: when, disabled: !zone,
+        onChange: (e) => { setWhen(e.target.value); setTimeChanged(true); }, style: { maxWidth: "220px" } }),
       fieldErr.scheduled_at && h("div", { className: "outcome-err" }, fieldErr.scheduled_at),
     ),
     h("div", { className: "sched-edit-field" },
@@ -3801,10 +3985,11 @@ function SchedEditForm({ base, post, onSaved, onClose }) {
           )
         : h("span", { className: "sched-media-none" }, "Медиа не прикреплено"),
       // Блок замены раскрывается по кнопке.
-      h("button", { className: "sched-media-toggle", style: { marginTop: "6px" },
+      !externalSources && h("p", {className:"form-hint"}, "Замена медиа по ссылке недоступна. Текст и время можно изменить."),
+      externalSources && h("button", { className: "sched-media-toggle", style: { marginTop: "6px" },
         onClick: () => { setShowImageInput((v) => !v); setImageInput(""); setFieldErr((e) => ({ ...e, image: undefined })); } },
         showImageInput ? "Отмена замены" : currentMediaPath ? "Заменить медиа" : "Прикрепить медиа"),
-      showImageInput && h("div", { className: "sched-media-input-row", style: { marginTop: "6px" } },
+      externalSources && showImageInput && h("div", { className: "sched-media-input-row", style: { marginTop: "6px" } },
         h("input", { className: "form-input mono", type: "text", value: imageInput,
           placeholder: "https://… · диск.яндекс.рф/… · имя_файла.jpg (или .mp4)",
           onChange: (e) => setImageInput(e.target.value),
@@ -3869,7 +4054,7 @@ function EditSchedModal({ base, postId, contentType, onClose, onSaved }) {
   );
 }
 
-function SchedItem({ base, s, onChanged }) {
+function SchedItem({ base, s, onChanged, live }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
@@ -3885,6 +4070,7 @@ function SchedItem({ base, s, onChanged }) {
     catch (ex) { setErr(ex.message); }
   }
   async function sendNow() {
+    if (!live || s.status !== "scheduled" || sending) return;
     setSending(true); setErr(null); setSendResult(null);
     try {
       const res = await api.post(`${base}/scheduled/${s.id}/publish-now`, {});
@@ -3895,7 +4081,7 @@ function SchedItem({ base, s, onChanged }) {
 
   return h("div", { className: "sched-item" },
     h("div", { className: "sched-main" },
-      !editing && h("div", { className: "sched-when mono" }, new Date(s.scheduled_at).toLocaleString("ru-RU")),
+      !editing && h("div", { className: "sched-when mono" }, window.CrosspostTime.label(s.scheduled_at, window.CrosspostTime.deviceZone())),
       !editing && h("div", { className: "sched-text" },
         s.text || "(без текста)",
         s.has_article && h("span", { className: "sched-badge",
@@ -3910,16 +4096,17 @@ function SchedItem({ base, s, onChanged }) {
       sendResult && h("div", { className: "sched-result" },
         (sendResult.results || []).map((r, i) => h("div", {
           key: i,
-          className: `sched-result-row ${r.status === "done" ? "ok" : r.status === "submitted" ? "pending" : "fail"}`,
+          className: `sched-result-row ${r.status === "done" ? "ok" : r.status === "failed" ? "fail" : "pending"}`,
         },
           h("span", { className: "mono" }, r.target_name ? `${r.channel} · ${r.target_name}` : r.channel),
           " → ",
-          r.status === "done" ? "✓ опубликовано" : r.status === "submitted" ? "Отправлено, подтверждение недоступно" : `✗ ${r.error || r.status}`,
+          outcomeMeta(r.status).label,
+          r.error && h("span",{className:"outcome-err"}," · "+r.error),
         )),
       ),
     ),
     !editing && h("div", { className: "sched-actions" },
-      canEdit && h("button", { className: "btn btn-primary btn-sm", onClick: sendNow, disabled: sending },
+      live && s.status === "scheduled" && h("button", { className: "btn btn-primary btn-sm", onClick: sendNow, disabled: sending },
         sending && h(Spinner), sending ? " Отправляю…" : "Отправить сейчас"),
       canEdit && h("button", { className: "btn btn-ghost btn-sm", onClick: startEdit }, "Редактировать"),
       canEdit && h("button", { className: "btn btn-danger btn-sm", onClick: cancel }, "Отменить"),
@@ -3929,13 +4116,14 @@ function SchedItem({ base, s, onChanged }) {
 }
 
 function ScheduledList({ base, items, onChanged }) {
+  const {live}=window.CrosspostEditorPolicy.usePolicy({useState,useEffect});
   if (!items.length) return null;
   return h("div", null,
     h("p", { className: "section-title", style: { marginTop: "24px" } }, `Запланировано (${items.length})`),
     h("div", { className: "sched-list" },
       // key — s.id, не индекс: индексный ключ делает remount SchedItem при каждом
       // тике поллинга и сбрасывает открытую форму редактирования с несохранённым текстом.
-      items.map((s) => h(SchedItem, { key: s.id, base, s, onChanged }))),
+      items.map((s) => h(SchedItem, { key: s.id, base, s, onChanged, live }))),
   );
 }
 
@@ -4093,6 +4281,7 @@ function ImportReportView({ report }) {
   return h("div", null,
     // Сводка.
     h("div", { className: "plan-preview-summary" },
+      report.schedule_zone && h("span", { className: "chip" }, report.schedule_zone),
       h("span", { className: "chip ok" }, `✓ ${report.resolved_count} готово`),
       warnings.length > 0 && h("span", { className: "chip warn" }, `⚠ ${warnings.length} без фото`),
       problems.length > 0 && h("span", { className: "chip err" }, `✕ ${problems.length} пропущено`),
@@ -4119,7 +4308,7 @@ function ImportReportView({ report }) {
             return h("tr", { key: `r${i}`, className: warn ? "row-warn" : "" },
               h("td", { className: "plan-row-status" }, warn ? "⚠" : "✓"),
               h("td", null, h("span", { className: "mono", style: { fontSize: "11px", color: "var(--accent)" } },
-                new Date(r.scheduled_at).toLocaleString("ru-RU", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }))),
+                window.CrosspostTime.label(r.scheduled_at, report.schedule_zone))),
               h("td", null,
                 r.file
                   ? h("span", null,
@@ -4158,7 +4347,15 @@ function ImportReportView({ report }) {
 }
 
 function ImportView({ profile }) {
+  const editorPolicy = window.CrosspostEditorPolicy.usePolicy({useState,useEffect});
+  const externalSources = editorPolicy.externalSources;
   const base = `/api/profiles/${profile.id}`;
+  const [zone, setZone] = useState(null);
+  useEffect(() => {
+    let active = true;
+    window.CrosspostTime.get(base).then(z => { if (active) setZone(z); }).catch(() => {});
+    return () => { active = false; };
+  }, [base]);
   const [table, setTable] = useState(null);
   const [sheetUrl, setSheetUrl] = useState("");
   const [images, setImages] = useState([]);
@@ -4178,6 +4375,7 @@ function ImportView({ profile }) {
   const [scheduled, setScheduled] = useState([]);
   const [busy, setBusy] = useState(false);
   const [committing, setCommitting] = useState(false);
+  const importBusy = useRef(false);
   const [alert, setAlert] = useState(null);
 
   const loadTargets = useCallback(async () => {
@@ -4197,6 +4395,7 @@ function ImportView({ profile }) {
     [loadTargets, loadScheduled, loadSettings]);
 
   async function saveFolder() {
+    if (!externalSources) return;
     setSavingFolder(true); setAlert(null);
     try {
       const s = await api.put(`${base}/import/settings`, { media_folder: folder.trim() });
@@ -4211,6 +4410,8 @@ function ImportView({ profile }) {
     setSelected((prev) => { const n = new Set(prev); n.has(k) ? n.delete(k) : n.add(k); return n; });
   }
   function appendRule(fd) {
+    if (!zone) throw new Error("Настройте часовой пояс профиля в редакторе публикаций.");
+    fd.append("schedule_zone", zone);
     if (startDate) fd.append("start_date", startDate);
     if (times.trim()) fd.append("times_csv", times);
     fd.append("interval", interval);
@@ -4218,16 +4419,16 @@ function ImportView({ profile }) {
     if (interval === "weekly") fd.append("weekdays_csv", [...weekdays].sort((a, b) => a - b).join(","));
   }
   // Источник таблицы: ссылка на Google Таблицу имеет приоритет над файлом.
-  const hasTableSource = !!table || !!sheetUrl.trim();
+  const hasTableSource = !!table || (externalSources && !!sheetUrl.trim());
   function appendTable(fd) {
-    const link = sheetUrl.trim();
+    const link = externalSources ? sheetUrl.trim() : "";
     if (link) fd.append("sheet_url", link);
     else if (table) fd.append("table", table);
   }
 
   async function preview(overrideMapping) {
     if (!hasTableSource) {
-      setAlert({ type: "error", text: "Выберите таблицу плана или дайте ссылку на Google Таблицу." });
+      setAlert({ type: "error", text: externalSources ? "Выберите таблицу плана или дайте ссылку на Google Таблицу." : "Загрузите файл таблицы плана." });
       return;
     }
     setBusy(true); setAlert(null); setReport(null); setCommitInfo(null);
@@ -4246,6 +4447,9 @@ function ImportView({ profile }) {
   function applyMapping(m) { setMapping(m); preview(m); }
 
   async function commit() {
+    if (!editorPolicy.bulkImport || importBusy.current) return;
+    if (!zone || report?.schedule_zone !== zone) { setAlert({type:"error", text:"Повторите предпросмотр после настройки часового пояса."}); return; }
+    importBusy.current = true;
     setCommitting(true); setAlert(null); setCommitInfo(null);
     try {
       const fd = new FormData();
@@ -4256,6 +4460,9 @@ function ImportView({ profile }) {
       appendRule(fd);
       if (Object.keys(mapping).length) fd.append("column_mapping", JSON.stringify(mapping));
       const res = await api.postForm(`${base}/import/commit`, fd);
+      if (!Number.isSafeInteger(res?.created) || res.created < 0 ||
+          !Number.isSafeInteger(res.skipped_count) || !Array.isArray(res.warnings) ||
+          !Array.isArray(res.problems)) throw new Error("Не получена квитанция импорта");
       const parts = [`создано ${res.created}`];
       if ((res.warnings || []).length > 0) parts.push(`без фото: ${res.warnings.length}`);
       if (res.skipped_count > 0) parts.push(`пропущено ${res.skipped_count}`);
@@ -4263,22 +4470,25 @@ function ImportView({ profile }) {
       setCommitInfo(res);
       setReport(null); setTable(null); setSheetUrl(""); setImages([]);
       loadScheduled();
-    } catch (ex) { setAlert({ type: "error", text: ex.message }); }
-    finally { setCommitting(false); }
+    } catch (ex) {
+      setAlert({type:"error",text:`Результат импорта не подтверждён: ${ex.message}. Проверьте расписание перед изменением плана или новым импортом.`});
+      loadScheduled();
+    }
+    finally { importBusy.current = false; setCommitting(false); }
   }
 
   const eligibleCount = (targets || []).filter((t) => t.eligible).length;
   const needsMapping = !!(report && report.needs_mapping);
   const folderDirty = folder.trim() !== folderSaved;
-  const canPreview = hasTableSource && !busy;
-  const canCommit = hasTableSource && selected.size > 0 && report
+  const canPreview = !!zone && hasTableSource && !busy;
+  const canCommit = editorPolicy.bulkImport && !!zone && report?.schedule_zone === zone && hasTableSource && selected.size > 0 && report
     && !needsMapping && report.resolved_count > 0 && !committing;
 
   const [openStep, setOpenStep] = useState(1);
 
   // Сводки завершённых шагов.
-  const tableSummary = table ? table.name : sheetUrl.trim() ? "Google Таблица" : null;
-  const imagesSummary = images.length > 0 ? `${images.length} файл${images.length === 1 ? "" : images.length < 5 ? "а" : "ов"}` : folder.trim() ? "папка на сервере" : null;
+  const tableSummary = table ? table.name : externalSources && sheetUrl.trim() ? "Google Таблица" : null;
+  const imagesSummary = images.length > 0 ? `${images.length} файл${images.length === 1 ? "" : images.length < 5 ? "а" : "ов"}` : externalSources && folder.trim() ? "папка на сервере" : null;
   const intervalLabel = {
     daily: "каждый день",
     every_n_days: `через ${intervalN} дн.`,
@@ -4286,7 +4496,7 @@ function ImportView({ profile }) {
     monthly: "раз в месяц",
   }[interval];
   const ruleSummary = startDate
-    ? `${intervalLabel} · от ${startDate.split("-").reverse().join(".")} · ${times.trim() || "—"}`
+    ? `${zone || "пояс не задан"} · ${intervalLabel} · от ${startDate.split("-").reverse().join(".")} · ${times.trim() || "—"}`
     : null;
   const targetsSummary = selected.size > 0 ? `${selected.size} выбрано` : null;
 
@@ -4305,11 +4515,17 @@ function ImportView({ profile }) {
 
   return h("div", null,
     h("h1", { className: "page-title" }, "Импорт контент-плана"),
+    !editorPolicy.bulkImport && h("p",{className:"form-hint",role:"status"},
+      "Разрешение массового планирования не подтверждено."),
+    editorPolicy.bulkImport && !externalSources && h("p",{className:"form-hint"},
+      "Повтор того же файла с теми же параметрами заблокирован. После сбоя проверьте расписание, не меняйте параметры ради повторной отправки."),
+    h("p", { className: "form-hint" }, zone ? "Часовой пояс импорта: " + zone : "Настройте часовой пояс профиля в редакторе публикаций, затем обновите страницу."),
     h("p", { className: "page-subtitle" }, `ПРОФИЛЬ · ${profile.name}`),
 
     h(ImportStep, { num: 1, title: "Таблица плана", summary: tableSummary, done: !!tableSummary },
       h(TableDrop, { file: table, onPick: (f) => { setTable(f); setSheetUrl(""); } }),
-      h("div", { style: { marginTop: "10px" } },
+      !externalSources && h("p", {className:"form-hint"}, "Загрузите CSV или XLSX. Импорт по ссылке недоступен."),
+      externalSources && h("div", { style: { marginTop: "10px" } },
         h("label", { className: "form-label" }, "…или ссылка на Google Таблицу"),
         h("div", { className: "flex-gap" },
           h("input", { className: "form-input mono", type: "url", value: sheetUrl,
@@ -4345,8 +4561,8 @@ function ImportView({ profile }) {
       ),
       h(PlanMediaPicker, { files: images, onChange: setImages }),
       h("p", { className: "form-hint mt-2" },
-        "Файлы связываются со строками по имени. В колонке «файл» работают: прямая http-ссылка, публичная ссылка Яндекс.Диска."),
-      h("div", { style: { marginTop: "12px" } },
+        externalSources ? "Файлы связываются со строками по имени. В колонке «файл» работают: прямая http-ссылка, публичная ссылка Яндекс.Диска." : "Файлы связываются со строками по имени. Загрузите их со своего устройства."),
+      externalSources && h("div", { style: { marginTop: "12px" } },
         h("label", { className: "form-label" }, "Или путь к папке на сервере"),
         h("div", { className: "flex-gap" },
           h("input", { className: "form-input mono", type: "text", value: folder, placeholder: "/Users/…/plan_images", onChange: (e) => setFolder(e.target.value) }),
@@ -4431,9 +4647,11 @@ function ViewTabs({ view, onChange }) {
 
 // ── Авторизация: вход, шапка пользователя, создание клиентского аккаунта ─────
 
+const InstallButton = window.CrosspostPwa.create(h,{useState,useEffect});
 function LoginView({ onSuccess }) {
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(null);
   const ref = useRef(null);
@@ -4444,7 +4662,7 @@ function LoginView({ onSuccess }) {
     if (!login.trim() || !password) return;
     setLoading(true); setErr(null);
     try {
-      const me = await api.post("/api/auth/login", { login: login.trim(), password });
+      const me = await api.post("/api/auth/login", { login: login.trim(), password, mfa_code: mfaCode.trim() });
       onSuccess(me);
     } catch (ex) { setErr(ex.message); }
     finally { setLoading(false); }
@@ -4454,6 +4672,8 @@ function LoginView({ onSuccess }) {
     h("form", { className: "login-card", onSubmit: submit },
       h("div", { className: "login-logo" }, "⊹ CROSSPOST"),
       h("p", { className: "login-sub" }, "Вход в панель"),
+      h("a", { href: "/account" }, "Приглашение или восстановление доступа"),
+      h(InstallButton),
       h("div", { className: "form-group" },
         h("label", { className: "form-label", htmlFor: "l-login" }, "Логин"),
         h("input", { id: "l-login", ref, className: "form-input", value: login,
@@ -4463,6 +4683,11 @@ function LoginView({ onSuccess }) {
         h("label", { className: "form-label", htmlFor: "l-pass" }, "Пароль"),
         h("input", { id: "l-pass", className: "form-input", type: "password", value: password,
           autoComplete: "current-password", onChange: (e) => setPassword(e.target.value) }),
+      ),
+      h("div", { className: "form-group" },
+        h("label", { className: "form-label", htmlFor: "l-mfa" }, "Код владельца (если настроен)"),
+        h("input", { id: "l-mfa", className: "form-input", type: "password", value: mfaCode,
+          autoComplete: "one-time-code", onChange: (e) => setMfaCode(e.target.value) }),
       ),
       err && h(Alert, { type: "error" }, err),
       h("button", { type: "submit", className: "btn btn-primary", style: { width: "100%", marginTop: "8px" },
@@ -4512,61 +4737,83 @@ function ModerationView({ profiles, onApproved, onRejected }) {
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [failedProfiles, setFailedProfiles] = useState([]);
+  const [notice, setNotice] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const profileKey = JSON.stringify(profiles.map(p => [p.id, p.name]));
+  const [loadedKey, setLoadedKey] = useState(null);
+  const busyRef = useRef(false);
 
-  async function load() {
-    setLoading(true);
-    try {
-      const all = await Promise.all(
-        profiles.map(p =>
-          api.get(`/api/profiles/${p.id}/scheduled/pending`)
-            .then(posts => posts.map(post => ({ post, profile: p })))
-            .catch(() => [])
-        )
-      );
-      setItems(all.flat().sort((a, b) => new Date(a.post.scheduled_at) - new Date(b.post.scheduled_at)));
-    } finally { setLoading(false); }
-  }
-
-  useEffect(() => { load(); }, [profiles.length]);
+  function refresh() { setAttempt(x => x + 1); }
+  useEffect(() => {
+    let active = true;
+    setLoading(true); setRejectTarget(null); setLoadedKey(null);
+    Promise.all(profiles.map(async profile => {
+      try {
+        const posts = await api.get(`/api/profiles/${profile.id}/scheduled/pending`);
+        if (!Array.isArray(posts)) throw Error("Invalid pending list");
+        return {items:posts.map(post => ({post,profile})), failed:null};
+      } catch (_) { return {items:[],failed:profile.name}; }
+    })).then(all => {
+      if (!active) return;
+      setItems(all.flatMap(x=>x.items).sort((a,b)=>
+        String(a.post.scheduled_at).localeCompare(String(b.post.scheduled_at))));
+      setFailedProfiles(all.filter(x=>x.failed!==null).map(x=>x.failed));
+      setLoadedKey(profileKey); setLoading(false);
+    });
+    return () => { active = false; };
+  }, [profileKey,attempt]);
 
   async function approve(post, profile) {
-    setBusy(true);
+    if (busyRef.current || loading || loadedKey !== profileKey) return;
+    busyRef.current = true;
+    setBusy(true); setNotice("");
     try {
       await api.post(`/api/profiles/${profile.id}/scheduled/${post.id}/approve`);
       setItems(prev => prev.filter(x => x.post.id !== post.id));
       onApproved?.();
-    } catch (e) { alert("Ошибка: " + (e.message || e)); }
-    finally { setBusy(false); }
+    } catch (_) {
+      setNotice("Одобрение не подтверждено. Очередь обновлена; проверьте состояние.");
+      refresh();
+    }
+    finally { busyRef.current = false; setBusy(false); }
   }
 
   async function confirmReject() {
-    if (!rejectTarget) return;
-    setBusy(true);
+    if (!rejectTarget || busyRef.current || loading || loadedKey !== profileKey) return;
+    busyRef.current = true;
+    setBusy(true); setNotice("");
     try {
       await api.post(`/api/profiles/${rejectTarget.profile.id}/scheduled/${rejectTarget.post.id}/reject`,
         { reason: rejectReason });
       setItems(prev => prev.filter(x => x.post.id !== rejectTarget.post.id));
       setRejectTarget(null);
       onRejected?.();
-    } catch (e) { alert("Ошибка: " + (e.message || e)); }
-    finally { setBusy(false); }
+    } catch (_) {
+      setNotice("Отклонение не подтверждено. Очередь обновлена; проверьте состояние.");
+      refresh();
+    }
+    finally { busyRef.current = false; setBusy(false); }
   }
 
-  if (loading) return h("div", { className: "flex-gap" }, h(Spinner), h("span", { className: "text-3" }, "Загружаю…"));
+  if (loading || loadedKey !== profileKey) return h("div", { className: "flex-gap", role:"status" }, h(Spinner), h("span", { className: "text-3" }, "Загружаю…"));
 
   return h("div", null,
     h("div", { className: "mod-header" },
       h("h2", { style: { fontSize: "18px", fontWeight: 600 } }, "На проверке"),
-      items.length > 0 && h("span", { className: "mod-badge" }, items.length),
+      items.length > 0 && h("span", { className: "mod-badge" }, items.length + (failedProfiles.length ? "+" : "")),
+      h("button",{className:"btn btn-ghost btn-sm",disabled:busy,onClick:refresh},"Обновить очередь"),
     ),
+    notice && h("p",{role:"alert"},notice),
+    failedProfiles.length > 0 && h("p",{role:"alert"},"Не удалось загрузить: "+failedProfiles.join(", ")+". Показана неполная очередь."),
     items.length === 0
-      ? h("p", { className: "text-3" }, "Нет постов, ожидающих одобрения.")
+      ? h("p", { className: "text-3" }, failedProfiles.length ? "В загруженных профилях нет постов. Остальные не проверены." : "Нет постов, ожидающих одобрения.")
       : items.map(({ post, profile }) =>
           h("div", { key: post.id, className: "mod-card" },
             h("div", { className: "mod-card-meta" },
               h("span", null, profile.name),
-              h("span", null, new Date(post.scheduled_at).toLocaleString("ru")),
-              h("span", null, (post.channels || []).join(", ")),
+              h("span", null, window.CrosspostTime.label(post.scheduled_at, window.CrosspostTime.deviceZone())),
+              h("span", null, schedChannelsLabel(post.channels)),
             ),
             post.text && h("div", { className: "mod-card-text" }, post.text),
             h("div", { className: "mod-card-actions" },
@@ -4583,7 +4830,7 @@ function ModerationView({ profiles, onApproved, onRejected }) {
       h("div", { className: "form-group" },
         h("label", { className: "form-label" }, "Причина (необязательно)"),
         h("input", { className: "form-input", value: rejectReason,
-          placeholder: "Например: не соответствует теме канала",
+          maxLength: 1000, placeholder: "Например: не соответствует теме канала",
           onInput: e => setRejectReason(e.target.value) }),
       ),
       h("div", { style: { display: "flex", gap: "8px", marginTop: "16px" } },
@@ -4601,9 +4848,10 @@ function TopBar({ me, onLogout, profiles, activeProfileId, onSelectProfile, isAd
       className: "topbar-profile-select",
       value: activeProfileId ?? "",
       title: "Переключить профиль",
+      "aria-label": "Активный профиль",
       onChange: e => {
         const p = profiles.find(x => x.id === Number(e.target.value));
-        if (p) onSelectProfile(p);
+        if (!p || !onSelectProfile(p)) e.target.value = String(activeProfileId ?? "");
       },
     },
       profiles.map(p => h("option", { key: p.id, value: p.id }, p.name)),
@@ -4614,6 +4862,10 @@ function TopBar({ me, onLogout, profiles, activeProfileId, onSelectProfile, isAd
       h("span", { className: "user-name" }, me.login),
     ),
     pendingCount > 0 && h("span", { className: "pending-count", title: "Постов на модерации" }, pendingCount),
+    h("select", { className: "cp-theme-select", "aria-label": "Тема оформления", "data-cp-theme-select": "",
+      defaultValue: window.CrosspostPageTheme.preference, onChange: e => window.CrosspostPageTheme.set(e.target.value) },
+      h("option", { value: "system" }, "Системная"), h("option", { value: "light" }, "Светлая"), h("option", { value: "dark" }, "Тёмная")),
+    h(InstallButton),
     h("button", { className: "btn btn-ghost btn-sm", onClick: onLogout }, "Выйти"),
   );
 }
@@ -4671,14 +4923,14 @@ function NewClientModal({ profiles, onClose, onCreated }) {
       ),
       h("div", { className: "form-group" },
         h("label", { className: "form-label" }, "Пароль"),
-        h("input", { className: "form-input mono", value: password, autoComplete: "off",
+        h("input", { className: "form-input mono", type: "password", value: password, autoComplete: "new-password", maxLength: 256,
           onChange: (e) => setPassword(e.target.value) }),
-        h("p", { className: "form-hint" }, "Задайте пароль (мин. 6 символов) и передайте клиенту в ТГ."),
+        h("p", { className: "form-hint" }, "Задайте пароль (12–256 символов). Для реального клиента предпочтительно приглашение."),
       ),
       err && h(Alert, { type: "error" }, err),
       h("div", { className: "flex-gap mt-2" },
         h("button", { type: "submit", className: "btn btn-primary",
-          disabled: loading || login.trim().length < 3 || password.length < 6 || !profileId },
+          disabled: loading || login.trim().length < 3 || password.length < 12 || password.length > 256 || !profileId },
           loading && h(Spinner), loading ? " Создаю…" : "Создать аккаунт"),
         h("button", { type: "button", className: "btn btn-ghost", onClick: onClose }, "Отмена"),
       ),
@@ -4700,55 +4952,70 @@ function App() {
   const [profiles, setProfiles] = useState([]);
   const [active, setActive] = useState(null);
   const [view, setView] = useState("publish");
-  const [consoleOpen, setConsoleOpen] = useState(false);  // admin: консоль ошибок поверх профилей
   const [focusChannel, setFocusChannel] = useState(null); // подсветить канал после перехода из консоли
   const [showNewProfile, setShowNewProfile] = useState(false);
   const [showNewClient, setShowNewClient] = useState(false);
   const [loadingProfiles, setLoadingProfiles] = useState(false);
-  const [moderationOpen, setModerationOpen] = useState(false);
-  const [pendingCount, setPendingCount] = useState(0);
+  const [pendingCount, setPendingCount] = useState(null);
+  const [scheduleIntent,setScheduleIntent]=useState(null);
+  const [reuseIntent,setReuseIntent]=useState(null);
+  const navigation = window.CrosspostWorkspace.useHistory({useRef,useEffect},me?.role==="admin","publish",ADMIN_ROUTES,next=>{setFocusChannel(null);setScheduleIntent(null);setReuseIntent(null);setView(next);});
 
   // Проверка сессии при загрузке: 401 → показать вход.
   useEffect(() => {
     api.get("/api/auth/me").then(setMe).catch(() => setMe(null));
   }, []);
 
-  const loadProfiles = useCallback(() => {
+  useEffect(() => {
+    if (!me || me.role !== "admin") return;
+    let cancelled = false;
     setLoadingProfiles(true);
     api.get("/api/profiles")
       .then(data => {
+        if (cancelled) return;
         setProfiles(data);
         setActive(prev => {
           if (prev && data.find(p => p.id === prev.id)) return prev;
-          const savedId = Number(localStorage.getItem("crosspost_active_profile"));
+          let savedId = null;
+          try { savedId = Number(localStorage.getItem("crosspost_active_profile")); } catch (_) {}
           return data.find(p => p.id === savedId) || data[0] || null;
         });
       })
       .catch(() => {})
-      .finally(() => setLoadingProfiles(false));
-  }, []);
-
-  useEffect(() => { if (me) loadProfiles(); }, [me, loadProfiles]);
+      .finally(() => { if (!cancelled) setLoadingProfiles(false); });
+    return () => { cancelled = true; };
+  }, [me]);
 
   useEffect(() => {
-    if (!me || me.role !== "admin" || profiles.length === 0) return;
+    if (!me || me.role !== "admin") return;
     let cancelled = false;
+    let sequence = 0;
+    setPendingCount(null);
     async function fetchCount() {
+      const current = ++sequence;
       try {
         const counts = await Promise.all(
-          profiles.map(p => api.get(`/api/profiles/${p.id}/scheduled/pending`).then(r => r.length).catch(() => 0))
+          profiles.map(p => api.get(`/api/profiles/${p.id}/scheduled/pending`).then(r => {
+            if (!Array.isArray(r)) throw Error("Invalid pending list");
+            return r.length;
+          }))
         );
-        if (!cancelled) setPendingCount(counts.reduce((a, b) => a + b, 0));
-      } catch (_) {}
+        if (!cancelled && current===sequence) setPendingCount(counts.reduce((a, b) => a + b, 0));
+      } catch (_) { if (!cancelled && current===sequence) setPendingCount(null); }
     }
     fetchCount();
     const t = setInterval(fetchCount, 30000);
     return () => { cancelled = true; clearInterval(t); };
-  }, [me, profiles.length]);
+  }, [me, profiles]);
 
   async function logout() {
-    try { await api.post("/api/auth/logout"); } catch (_) {}
-    setMe(null); setProfiles([]); setActive(null);
+    if (!window.CrosspostDraft.canLeave()) return;
+    try { await api.post("/api/auth/logout"); } catch (_) {
+      window.alert("Не удалось завершить сеансы. Повторите выход."); return;
+    }
+    navigation.replaceContext("publish");
+    setMe(null); setProfiles([]); setActive(null); setPendingCount(0);
+    setShowNewProfile(false); setShowNewClient(false);
   }
 
   if (me === undefined) return h("div", { className: "login-wrap" }, h(Spinner));
@@ -4759,64 +5026,52 @@ function App() {
 
   function onProfileCreated(p) {
     setProfiles(prev => [...prev, p]);
-    setActive(p);
+    setActive(p); navigation.replaceContext("publish");
   }
 
+  const navigate = navigation.navigate;
   function selectProfile(p) {
-    setConsoleOpen(false);
-    setModerationOpen(false);
-    setFocusChannel(null);
-    setActive(p);
-    localStorage.setItem("crosspost_active_profile", String(p.id));
+    if (p.id === active?.id && view === "publish") return true;
+    if (!window.CrosspostDraft.canLeave()) return false;
+    setActive(p); navigation.replaceContext("publish");
+    try { localStorage.setItem("crosspost_active_profile", String(p.id)); } catch (_) {}
+    return true;
   }
-
-  // Переход из строки консоли: открыть профиль клиента на вкладке «Каналы», подсветить канал.
   function goToProfile(pid, channel) {
     const p = profiles.find(x => x.id === pid);
-    if (!p) return;
-    setConsoleOpen(false);
-    setModerationOpen(false);
-    setActive(p);
-    setView("channels");
-    setFocusChannel(channel || null);
+    if (!p || !window.CrosspostDraft.canLeave()) return;
+    setActive(p); navigation.replaceContext("channels"); setFocusChannel(channel || null);
   }
 
   const mainBody = loadingProfiles
     ? h("div", { className: "flex-gap" }, h(Spinner), h("span", { className: "text-3" }, "Загружаю…"))
-    : (isAdmin && consoleOpen)
+    : view === "home" ? h(AdminOverview,{active,onNavigate:navigate})
+    : view === "more" ? h(AdminMore,{onNavigate:navigate})
+    : view === "clients" ? h(AdminClients,{profiles,active,onSelect:selectProfile,
+        onNew:()=>setShowNewProfile(true),onNewClient:()=>setShowNewClient(true)})
+    : view === "console"
       ? h(TabBoundary, { key: "console" }, h(ErrorConsole, { key: "console", profiles, onGoToProfile: goToProfile }))
-      : (isAdmin && moderationOpen)
+    : view === "moderation"
       ? h(TabBoundary, { key: "moderation" }, h(ModerationView, {
           profiles,
-          onApproved: () => setPendingCount(c => Math.max(0, c - 1)),
-          onRejected: () => setPendingCount(c => Math.max(0, c - 1)),
+          onApproved: () => setPendingCount(c => c===null ? null : Math.max(0, c - 1)),
+          onRejected: () => setPendingCount(c => c===null ? null : Math.max(0, c - 1)),
         }))
-      : active
-      ? h("div", null,
-          h(ViewTabs, { view, onChange: setView }),
-          view === "publish"
-            ? h(TabBoundary, { key: `pub-${active.id}` }, h(PublishView, { key: `pub-${active.id}`, profile: active }))
-            : view === "import"
-              ? h(TabBoundary, { key: `imp-${active.id}` }, h(ImportView, { key: `imp-${active.id}`, profile: active }))
-              : h(TabBoundary, { key: active.id }, h(ChannelsView, { key: active.id, profile: active, focusChannel, isAdmin })),
-        )
+    : active
+      ? view === "history"
+        ? h(HistoryPanel,{key:active.id,pid:active.id,onReuseText:text=>{if(navigate("publish"))setReuseIntent({pid:active.id,text});}})
+        : view === "calendar"
+        ? h(CalendarPanel,{key:active.id,pid:active.id,canMove:true,onCreate:()=>navigate("publish"),onManage:()=>navigate("publish"),onCreateTime:intent=>{if(navigate("publish"))setScheduleIntent({...intent,pid:active.id});}})
+        : view === "publish"
+        ? h(TabBoundary, { key: `pub-${active.id}` }, h(PublishView, { key: `pub-${me.id}-${active.id}`, profile: active, user: me,scheduleIntent:scheduleIntent?.pid===active.id?scheduleIntent:null,onIntentDismiss:()=>setScheduleIntent(null),reuseText:reuseIntent?.pid===active.id?reuseIntent.text:null,onReuseDismiss:()=>setReuseIntent(null) }))
+        : view === "import"
+          ? h(TabBoundary, { key: `imp-${active.id}` }, h(ImportView, { key: `imp-${active.id}`, profile: active }))
+          : h(TabBoundary, { key: `channels-${active.id}` }, h(ChannelsView, { key: active.id, profile: active, focusChannel, isAdmin }))
       : (isAdmin ? h(NoProfileView) : h(NoAccessView));
 
   return h("div", { id: "root-inner", style: { display: "contents" } },
-    // Список клиентов слева — ТОЛЬКО у админа. Клиент идёт сразу в свой профиль.
-    isAdmin && h(Sidebar, {
-      profiles,
-      activeId: (consoleOpen || moderationOpen) ? null : active?.id,
-      onSelect: selectProfile,
-      onNew: () => setShowNewProfile(true),
-      onNewClient: () => setShowNewClient(true),
-      onOpenConsole: () => { setConsoleOpen(true); setModerationOpen(false); },
-      consoleActive: consoleOpen,
-      onModeration: () => { setModerationOpen(true); setConsoleOpen(false); },
-      moderationActive: moderationOpen,
-      pendingCount,
-    }),
-    h("main", { className: "main" },
+    isAdmin && h(Sidebar, {view,onNavigate:navigate}),
+    h("main", { className: "main cp-workspace-main" },
       h(TopBar, {
         me, onLogout: logout,
         profiles, activeProfileId: active?.id, onSelectProfile: selectProfile, isAdmin,
@@ -4824,6 +5079,7 @@ function App() {
       }),
       mainBody,
     ),
+    isAdmin && h(AdminNavigation,{view,onNavigate:navigate,mobile:true}),
     showNewProfile && h(NewProfileModal, {
       onClose: () => setShowNewProfile(false),
       onCreated: onProfileCreated,

@@ -1,0 +1,189 @@
+/* Transitional mapping of verified editors to UX-02 tokens.
+   Existing handlers, roles and routes remain untouched. */
+html.cp-ux {
+  --bg: var(--cp-bg);
+  --bg-panel: var(--cp-panel);
+  --bg-card: var(--cp-panel);
+  --bg-card-h: var(--cp-soft);
+  --bg-input: var(--cp-panel);
+  --border: var(--cp-line);
+  --border-f: var(--cp-control-line);
+  --text-1: var(--cp-ink);
+  --text-2: var(--cp-muted);
+  --text-3: var(--cp-muted);
+  --accent: var(--cp-accent);
+  --accent-h: #4338ca;
+  --accent-dim: var(--cp-soft);
+  --live: var(--cp-good);
+  --success: var(--cp-good);
+  --amber: var(--cp-warn);
+  --warn: var(--cp-warn);
+  --error: var(--cp-bad);
+  --grey: var(--cp-muted);
+  --radius: 10px;
+  --radius-lg: 12px;
+  --shadow: var(--cp-shadow);
+  --font-ui: system-ui, -apple-system, sans-serif;
+  --sidebar-w: 208px;
+}
+.cp-ux body { font: 16px/1.5 system-ui, -apple-system, sans-serif; }
+.cp-ux .btn.btn-primary, .cp-ux .target-check.on {
+  background: var(--cp-accent-fill);
+  border-color: var(--cp-accent-fill);
+  color: var(--cp-on-accent);
+}
+.cp-ux .btn.btn-primary:hover:not(:disabled) {
+  background: #4338ca;
+  border-color: #4338ca;
+  color: var(--cp-on-accent);
+}
+.cp-ux .btn, .cp-ux .form-input, .cp-ux .topbar-profile-select,
+.cp-ux .cp-theme-select { min-height: 44px; }
+.cp-ux .cp-theme-select {
+  background: var(--cp-panel);
+  color: var(--cp-ink);
+  border: 1px solid var(--cp-control-line);
+  border-radius: 10px;
+  font: 14px/1.3 system-ui, sans-serif;
+  padding: 8px;
+  max-width: 100%;
+}
+.cp-ux :is(button,input,textarea,select,a):focus-visible {
+  outline: 3px solid var(--cp-accent);
+  outline-offset: 2px;
+}
+.cp-ux .cp-admin .main { max-width: 1440px; min-width: 0; padding: 24px; }
+.cp-ux .cp-admin .sidebar-header { padding: 16px 12px; }
+.cp-ux .cp-admin .topbar { flex-wrap: wrap; gap: 8px; }
+.cp-ux .cp-admin .page-title { font-size: 30px; letter-spacing: -.03em; }
+.cp-ux .cp-admin :is(.page-subtitle,.section-title,.form-label) {
+  font-family: var(--font-ui);
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 14px;
+}
+.cp-ux .cp-admin .form-input { font: 16px/1.5 var(--font-ui); border-color: var(--cp-control-line); }
+.cp-ux .cp-admin .form-hint { font-size: 13px; }
+.cp-ux .cp-admin :is(.profile-item,.view-tab,.target) { min-height: 44px; }
+.cp-ux .cp-admin .view-tabs { flex-wrap: wrap; }
+.cp-ux .cp-client #root { max-width: 760px; }
+.cp-ux .cp-client .app-header { gap: 8px; flex-wrap: wrap; padding: 12px 0; }
+.cp-ux .cp-client .cp-header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cp-ux .cp-client .app-header-name { font-size: 13px; }
+.cp-ux .cp-client .label, .cp-ux .cp-client .section-title {
+  color: var(--cp-ink); font-size: 14px; text-transform: none; letter-spacing: 0;
+}
+.cp-ux .cp-client textarea { font-size: 16px; }
+.cp-ux .cp-client .media-area { background: var(--cp-panel); min-height: 90px; padding: 16px 12px; }
+.cp-ux .cp-client .channel-item {
+  background: var(--cp-panel);
+  border: 1px solid var(--cp-control-line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.cp-ux .cp-client .pill.active, .cp-ux .cp-client .tab-btn.active {
+  background: var(--cp-soft); color: var(--cp-accent); font-weight: 650;
+}
+.cp-ux .cp-client .app-wrap { min-width: 0; }
+@media (max-width: 640px) {
+  .cp-ux .cp-client .app-wrap { padding-bottom: calc(78px + env(safe-area-inset-bottom)); }
+  .cp-ux .cp-client .tabs {
+    position: fixed; inset: auto 0 0; margin: 0; z-index: 10;
+    background: var(--cp-panel); border-top: 1px solid var(--cp-line);
+    padding: 6px 12px calc(6px + env(safe-area-inset-bottom)); gap: 8px;
+  }
+  .cp-ux .cp-admin #root { flex-direction: column; }
+  .cp-ux .cp-admin .sidebar {
+    width: 100% !important; min-width: 0; max-width: none; max-height: 280px;
+  }
+  .cp-ux .cp-admin .sidebar-resize-handle { display: none; }
+  .cp-ux .cp-admin .main { padding: 16px; }
+  .cp-ux .cp-admin .target-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cp-ux :is(.btn,.tab-btn,.target,.profile-item) { transition: none; }
+}
+
+/* Theme changes must not interpolate incompatible text/fill colors. */
+.cp-ux :is(.btn,.tab-btn,.target,.profile-item,.weekday-btn) { transition: none; }
+.cp-ux .weekday-btn.on { background: var(--cp-accent-fill); color: var(--cp-on-accent); border-color: var(--cp-accent-fill); }
+
+/* UX-03: shared role-specific navigation; existing editor remains unchanged. */
+.cp-ux .cp-workspace-sidebar { width: 208px; min-width: 208px; }
+.cp-ux .cp-admin-menu { padding: 12px 8px; }
+.cp-ux .cp-client-menu { margin: 12px 0 20px; }
+.cp-ux .cp-client-menu .cp-nav { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.cp-ux .cp-client-menu .cp-nav-item { justify-content:center; flex-wrap:wrap; }
+.cp-ux .cp-admin-mobile,.cp-ux .cp-client-mobile { display:none; }
+@media (max-width:640px) {
+  .cp-ux .cp-admin .cp-workspace-sidebar,.cp-ux .cp-client-menu { display:none; }
+  .cp-ux .cp-admin-mobile,.cp-ux .cp-client-mobile { display:block; }
+  .cp-ux .cp-admin .cp-workspace-main { padding-bottom:calc(96px + env(safe-area-inset-bottom)); }
+}
+
+/* Shared overview: live active-schedule counts, not history totals. */
+.cp-ux .cp-overview-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.cp-ux .cp-overview-metrics > div { background:var(--cp-bg); padding:12px; border-radius:10px; min-width:0; }
+.cp-ux .cp-overview-metrics strong { display:block; font-size:28px; line-height:1.2; }
+.cp-ux .cp-overview-metrics span { display:block; color:var(--cp-muted); font-size:14px; overflow-wrap:anywhere; }
+.cp-ux .cp-overview-row { display:grid; gap:4px; padding:12px 0; border-top:1px solid var(--cp-line); overflow-wrap:anywhere; }
+.cp-ux .cp-overview-row small { color:var(--cp-muted); }
+
+/* Shared approximate preview; never a prerequisite to publication. */
+.cp-ux .cp-editor-preview { margin:12px 0; min-width:0; }
+.cp-ux .cp-editor-preview summary { cursor:pointer; font-weight:650; min-height:44px; display:list-item; padding:10px 0; }
+.cp-ux .cp-editor-preview-body { padding-top:8px; overflow-wrap:anywhere; }
+.cp-ux .cp-preview-text { white-space:pre-wrap; overflow-wrap:anywhere; }
+
+/* Calendar: shared responsive date grid and readable list. */
+.cp-ux .cp-calendar-controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.cp-ux .cp-calendar-controls .cp-input { max-width:190px; min-width:0; }
+.cp-ux .cp-calendar-controls button[aria-pressed="true"] { background:var(--cp-soft); border-color:var(--cp-accent); color:var(--cp-accent); }
+.cp-ux .cp-calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; }
+.cp-ux .cp-calendar-cell { display:grid; gap:4px; place-content:center; min-height:56px; padding:4px 2px; min-width:0; border:1px solid var(--cp-line); border-radius:8px; background:var(--cp-panel); color:var(--cp-ink); cursor:pointer; }
+.cp-ux .cp-calendar-cell small { font-size:11px; color:var(--cp-muted); }
+ .cp-ux .cp-calendar-weekday { text-align:center; color:var(--cp-muted); font-size:12px; }
+@media (max-width:640px) { .cp-ux .cp-calendar-grid { gap:3px; } .cp-ux .cp-calendar-cell { min-height:44px; } .cp-ux .cp-calendar-cell small { font-size:10px; } }
+
+.cp-ux .cp-history-outcome { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--cp-line); overflow-wrap:anywhere; }
+.cp-ux .cp-history-outcome span { margin-inline-start:auto; }
+
+.cp-ux .cp-connection-steps { padding-inline-start:24px; display:grid; gap:8px; overflow-wrap:anywhere; }
+.cp-ux .cp-stack details summary { cursor:pointer; padding:8px 0; }
+
+/* Full-page workspace: long account/target names and narrow controls. */
+.cp-ux .cp-workspace-main, .cp-ux .cp-stack > *, .cp-ux .cp-row > *,
+.cp-ux .cp-header-actions, .cp-ux .user-chip, .cp-ux .app-header > *,
+.cp-ux .form-panel, .cp-ux .target-grid > *, .cp-ux .channel-item > * {
+  min-width: 0;
+}
+.cp-ux :is(.user-name,.app-header-name,.page-subtitle,.channel-name,.target,
+  .cp-button,.sched-text,.report-preview,.outcome-err,.form-hint,.video-warn) {
+  overflow-wrap: anywhere;
+}
+.cp-ux :is(.topbar-profile-select,.form-input,.cp-theme-select,.cp-input,
+  input[type="datetime-local"],.cp-button) { max-width: 100%; }
+.cp-ux .cp-client .channel-item input { flex-shrink: 0; }
+.cp-ux .cp-client .channel-item { min-height: 44px; }
+.cp-ux .cp-client .when-pills { flex-wrap: wrap; }
+.cp-ux .cp-client .when-pills .pill { min-height: 44px; min-width: 0; }
+.cp-ux .cp-client .media-area { width: 100%; font: inherit; color: var(--cp-ink); cursor: pointer; }
+.cp-ux .cp-client .media-remove { min-height: 44px; }
+.cp-ux .cp-client .field :is(input,textarea) { max-width: 100%; min-width: 0; }
+.cp-ux .cp-admin .target-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); }
+@media (max-width:640px) {
+  .cp-ux .cp-admin .topbar-profile-select { flex: 1 1 100%; width: 100%; }
+  .cp-ux .cp-client .app-header > :first-child { flex: 1 1 100%; }
+  .cp-ux .cp-client .cp-header-actions { width: 100%; }
+  .cp-ux .cp-client .app-header-name { overflow-wrap: anywhere; }
+  .cp-ux .cp-admin .publish-actions .btn { flex: 1 1 140px; }
+}
+.cp-ux .cp-client .media-area { background:var(--cp-panel); }
+.cp-ux :is(#client-action-hint,#admin-action-hint) { margin:8px 0; overflow-wrap:anywhere; }
+
+/* Long user-supplied names and content must wrap inside overview/calendar cards. */
+.cp-ux .cp-stack { grid-template-columns: minmax(0,1fr); min-width: 0; }
+.cp-ux .cp-panel { min-width: 0; max-width: 100%; }
+.cp-ux .cp-panel :is(h2,h3,p,strong,span,small) { overflow-wrap: anywhere; }
+.cp-ux .cp-overview-row { grid-template-columns: minmax(0,1fr); min-width: 0; }

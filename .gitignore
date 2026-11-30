@@ -52,3 +52,6 @@ Thumbs.db
 playwright-report/
 test-results/
 *.trace.zip
+
+# Verified upstream browser assets, generated at build/install time
+src/crosspost/web/frontend/vendor/

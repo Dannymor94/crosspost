@@ -34,7 +34,11 @@ smoke: install-mvp
 # Post-MVP:
 up:
 	docker compose up -d
-run:
+frontend-assets:
+	uv run python scripts/prepare_frontend_assets.py
+
+.PHONY: frontend-assets
+run: frontend-assets
 	uv run uvicorn crosspost.web.app:app --reload --port 8001
 
 # Start localhost.run SSH tunnel, update INSTAGRAM_PUBLIC_BASE_URL in runtime/.env.
