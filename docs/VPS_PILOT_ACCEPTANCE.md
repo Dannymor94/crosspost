@@ -45,7 +45,8 @@ existing release tag. Restrict ingress before starting
 Compose forces production auth and canonical HTTPS origin. Explicitly set
 `CROSSPOST_LIVE_PUBLICATION_ENABLED=false`, `SCHEDULER_ENABLED=false`,
 `HEALTH_CHECK_ENABLED=false`, `CLIENT_INVITATIONS_ENABLED=false`,
-`CLIENT_API_CONNECTION_ENABLED=false`, `CLIENT_TELEGRAM_CONNECTION_ENABLED=false`.
+`CLIENT_API_CONNECTION_ENABLED=false`, `CLIENT_TELEGRAM_CONNECTION_ENABLED=false`,
+`CROSSPOST_OPERATOR_CONNECTION_ENABLED=false`.
 Enable PWA only in the synthetic pilot if required. The application gate is not
 a network sandbox; do not use CLI publication, real tokens or real media.
 
@@ -94,7 +95,7 @@ Before an update:
    checkout, private configuration and image ID. Do not copy secret values into
    the evidence report. Inspect both runtime and backup volume free space and
    host inodes; refuse an update without sufficient operator-confirmed headroom.
-2. Confirm restricted ingress and all six pilot flags are still false. Stop app
+2. Confirm restricted ingress and all seven pilot flags are still false. Stop app
    writes and verify the app container is stopped. Keep the existing volumes,
    and take a verified quiesced full recovery bundle using the existing recovery
    script in a network-isolated container with the previous image and authorized
@@ -205,3 +206,5 @@ These are per-request bounds, not per-tenant quotas, disk reservations,
 concurrency guarantees or full hostile-file sanitization. Review temporary
 multipart storage and host headroom before opening ingress. No automatic
 cleanup or deployment is introduced.
+
+Legacy operator-side connection, validation, browser/Telegram login and Telegram discovery routes are independently disabled by CROSSPOST_OPERATOR_CONNECTION_ENABLED=false. This gate is not tied to enabling publication; owner-approved provider setup can later be authorized separately. Local target CRUD remains available. Do not change flags to work around pilot restrictions.

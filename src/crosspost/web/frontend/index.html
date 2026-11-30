@@ -2273,7 +2273,7 @@ function channelUrl(channel, target) {
   }
 }
 
-function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
+function ChannelCard({ ch, profileId, isAdmin, operatorAllowed, onRefresh, focus }) {
   const [validating, setValidating] = useState(false);
   const [wizard, setWizard] = useState(false);   // открыт мастер подключения
   const [picker, setPicker] = useState(false);   // панель поиска чатов Telegram
@@ -2294,6 +2294,7 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
   }, [focus]);
 
   async function handleValidate() {
+    if (!operatorAllowed) return;
     setValidating(true); setMsg(null);
     try {
       const res = await api.post(`/api/profiles/${profileId}/channels/${ch.channel}/validate`);
@@ -2309,6 +2310,7 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
 
   // Сброс входа: удалить учётку канала у профиля → «не подключён».
   async function handleDisconnect() {
+    if (!operatorAllowed) return;
     setResetConfirm(false); setMsg(null);
     try {
       const res = await api.post(`/api/profiles/${profileId}/channels/${ch.channel}/disconnect`);
@@ -2349,14 +2351,14 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
       label: ch.target_label ? `Цели: ${ch.target_label.toLowerCase()}` : "Цели публикации",
       hint: ch.target_hint, field: ch.target_field,
       guide: ch.guide, onChanged: onRefresh,
-      onPickerOpen: isAdmin && ch.channel === "telegram"
+      onPickerOpen: operatorAllowed && isAdmin && ch.channel === "telegram"
         ? () => { setMsg(null); setPicker(true); }
         : undefined,
     }),
     msg && h(Alert, { type: msg.type }, msg.text),
     h("div", { className: "card-actions" },
       // Единая кнопка подключения → пошаговый мастер (адаптивен под тир).
-      canManage && state !== "live"
+      operatorAllowed && canManage && state !== "live"
         ? h("button", { className: "btn btn-primary btn-sm", onClick: () => { setMsg(null); setWizard(true); } },
             connectLabel)
         : null,
@@ -2364,14 +2366,14 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
       (() => { const url = channelUrl(ch.channel, ch.target); return url
         ? h("a", { href: url, target: "_blank", rel: "noopener", className: "btn btn-ghost btn-sm" }, "↗ Открыть канал")
         : null; })(),
-      canManage && hasSession && !resetConfirm
+      operatorAllowed && canManage && hasSession && !resetConfirm
         ? h("button", { className: "btn btn-ghost btn-sm", onClick: handleValidate, disabled: validating },
             validating && h(Spinner), validating ? "Проверяю…" : "Проверить")
         : null,
-      canManage && hasSession && !resetConfirm
+      operatorAllowed && canManage && hasSession && !resetConfirm
         ? h("button", { className: "btn btn-danger btn-sm", onClick: () => setResetConfirm(true) }, "Сбросить вход")
         : null,
-      canManage && resetConfirm
+      operatorAllowed && canManage && resetConfirm
         ? h("button", { className: "btn btn-danger btn-sm", onClick: handleDisconnect }, "Подтвердить сброс")
         : null,
       resetConfirm
@@ -2382,7 +2384,7 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
       ? h("p", { className: "form-hint", style: { marginTop: "4px" } },
           "ВК-стена и ВК-канал делят один вход — сброс затронет оба.")
       : null,
-    canManage && wizard && h(ConnectWizard, {
+    operatorAllowed && canManage && wizard && h(ConnectWizard, {
       channel: ch.channel,
       profileId,
       guide: ch.guide,
@@ -2390,7 +2392,7 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
       onClose: () => setWizard(false),
       onDone: () => { setWizard(false); onRefresh(); },
     }),
-    picker && h(TelegramPickerPanel, {
+    operatorAllowed && picker && h(TelegramPickerPanel, {
       profileId,
       onClose: () => setPicker(false),
       onTargetsAdded: (count) => {
@@ -2405,6 +2407,7 @@ function ChannelCard({ ch, profileId, isAdmin, onRefresh, focus }) {
 // ── Channels view ──────────────────────────────────────────────────────────
 
 function ChannelsView({ profile, focusChannel, isAdmin }) {
+  const policy = window.CrosspostEditorPolicy.usePolicy({useState,useEffect});
   const [channels, setChannels] = useState(null);
   const [err, setErr] = useState(null);
   const fence=useRef(window.CrosspostEditorTargets.latest());
@@ -2429,6 +2432,8 @@ function ChannelsView({ profile, focusChannel, isAdmin }) {
       h("p", { className: "page-subtitle" }, `ПРОФИЛЬ · ID ${profile.id}`),
     ),
     h("p", { className: "section-title" }, "Каналы публикации"),
+    !policy.operatorConnections && h("p",{className:"form-hint",role:"status"},
+      "Внешнее подключение и проверка площадок оператором пока недоступны. Локальные цели можно настроить."),
     h("button",{className:"cp-button",onClick:load},"Обновить состояния"),
     err && h(Alert, { type: "error" }, "Не удалось получить состояния подключений."),
     err ? null : channels === null
@@ -2438,6 +2443,7 @@ function ChannelsView({ profile, focusChannel, isAdmin }) {
             key: ch.channel,
             ch, profileId: profile.id,
             isAdmin,
+            operatorAllowed: policy.operatorConnections,
             onRefresh: load,
             focus: focusChannel === ch.channel,
           }))

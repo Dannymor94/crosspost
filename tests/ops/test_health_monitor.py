@@ -527,6 +527,7 @@ def test_telegram_retries_truncated_or_malformed_json(monkeypatch, capsys) -> No
     [
         None,
         "CROSSPOST_LIVE_PUBLICATION_ENABLED",
+        "CROSSPOST_OPERATOR_CONNECTION_ENABLED",
         "SCHEDULER_ENABLED",
         "HEALTH_CHECK_ENABLED",
         "CLIENT_INVITATIONS_ENABLED",
@@ -540,6 +541,7 @@ async def test_closed_pilot_readiness_preserves_production_health(
     monkeypatch.setenv("CROSSPOST_AUTH_MODE", "production")
     for flag in (
         "CROSSPOST_LIVE_PUBLICATION_ENABLED",
+        "CROSSPOST_OPERATOR_CONNECTION_ENABLED",
         "SCHEDULER_ENABLED",
         "HEALTH_CHECK_ENABLED",
         "CLIENT_INVITATIONS_ENABLED",

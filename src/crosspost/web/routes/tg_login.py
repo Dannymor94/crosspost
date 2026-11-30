@@ -22,6 +22,7 @@ from crosspost.channels import telegram_login as tl
 from crosspost.db.models import ConnectionState, CredentialKind, Role, User
 from crosspost.web.auth_guard import production_mode
 from crosspost.web.deps import RepoDep, require_profile_access
+from crosspost.web.live_gate import require_operator_connections
 
 
 # Все роуты под /api/profiles/{profile_id}/… → гейт изоляции на весь роутер.
@@ -30,7 +31,10 @@ async def _legacy_operator(actor: Annotated[User, Depends(require_profile_access
         raise HTTPException(403, "Используйте клиентский мастер подключения")
 
 
-router = APIRouter(tags=["telegram-login"], dependencies=[Depends(_legacy_operator)])
+router = APIRouter(
+    tags=["telegram-login"],
+    dependencies=[Depends(_legacy_operator), Depends(require_operator_connections)],
+)
 
 _CHANNEL = "telegram"
 

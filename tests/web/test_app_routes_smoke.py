@@ -139,6 +139,7 @@ def test_route_registered(method, path, _route_keys):
 def test_editor_config_matches_external_source_gate(monkeypatch, mode, allowed):
     monkeypatch.setenv("CROSSPOST_AUTH_MODE", mode)
     monkeypatch.delenv("CROSSPOST_LIVE_PUBLICATION_ENABLED", raising=False)
+    monkeypatch.delenv("CROSSPOST_OPERATOR_CONNECTION_ENABLED", raising=False)
     client = TestClient(create_app())
     response = client.get("/editor/config")
     assert response.status_code == 200
@@ -146,6 +147,7 @@ def test_editor_config_matches_external_source_gate(monkeypatch, mode, allowed):
         "external_sources": allowed,
         "live_publication": allowed,
         "bulk_import": True,
+        "operator_connections": allowed,
     }
     assert response.headers["cache-control"] == "no-store"
 
@@ -153,9 +155,11 @@ def test_editor_config_matches_external_source_gate(monkeypatch, mode, allowed):
 def test_editor_config_live_gate_explicitly_disabled(monkeypatch):
     monkeypatch.setenv("CROSSPOST_AUTH_MODE", "development")
     monkeypatch.setenv("CROSSPOST_LIVE_PUBLICATION_ENABLED", "false")
+    monkeypatch.setenv("CROSSPOST_OPERATOR_CONNECTION_ENABLED", "false")
     response = TestClient(create_app()).get("/editor/config")
     assert response.json() == {
         "external_sources": True,
         "live_publication": False,
         "bulk_import": True,
+        "operator_connections": False,
     }

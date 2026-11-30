@@ -18,6 +18,7 @@ from crosspost.db.target_repo import ChannelTargetRepository
 from crosspost.db.vault import get_vault
 from crosspost.web.auth_guard import production_mode
 from crosspost.web.deps import CurrentUser, RepoDep, SessionDep, require_profile_access
+from crosspost.web.live_gate import require_operator_connections
 from crosspost.web.private_routes import PrivateRoute
 from crosspost.web.session_fence import acquire_admission_fence, admission_identity
 
@@ -37,7 +38,7 @@ async def _legacy_connection_operator(
         raise HTTPException(403, "Обратитесь к администратору или используйте клиентский мастер")
 
 
-_OPERATOR_GUARD = [Depends(_legacy_connection_operator)]
+_OPERATOR_GUARD = [Depends(_legacy_connection_operator), Depends(require_operator_connections)]
 
 # ── Channel field definitions (for frontend dynamic forms) ────────────────────
 

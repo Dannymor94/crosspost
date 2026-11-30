@@ -22,7 +22,7 @@ from crosspost.ops.health import ErrorSpikeCache, SchedulerProgress
 from crosspost.scheduler.executor import ScheduledExecutor
 from crosspost.web import deps
 from crosspost.web.csrf import CSRFMiddleware
-from crosspost.web.live_gate import live_publication_enabled
+from crosspost.web.live_gate import live_publication_enabled, operator_connections_enabled
 from crosspost.web.routes import (
     auth,
     calendar_actions,
@@ -196,6 +196,7 @@ def create_app() -> FastAPI:
                 {
                     "external_sources": external_sources_allowed(),
                     "bulk_import": import_plan.bulk_import_allowed(),
+                    "operator_connections": operator_connections_enabled(),
                     "live_publication": live_publication_enabled(),
                 },
                 headers={"Cache-Control": "no-store"},
