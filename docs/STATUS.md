@@ -2,9 +2,10 @@
 
 **Единственный источник правды о состоянии проекта.** Меняется в том же PR, что и поведение.
 
-- **Последняя сверка с кодом:** 2026-11-22, integrated main `58dedfc` включает T-210 и предыдущие T-207/T-213/T-202/T-209/T-203; T-406 в PR на интеграционном ревью
-- **Текущая фаза:** 2 — Надёжность для продакшена (см. [`ROADMAP.md`](ROADMAP.md))
-- **Фокус:** надёжность для продакшена — health-check сессий, circuit breaker, медиа submitted-постов, журнал статусов.
+- **Последняя сверка с кодом:** 2026-11-30, T-518 integration squash merge `401c89a1bc17ddf4c5b70d84f7ec6dfa99581bf1` (PR #120).
+- **Текущий этап:** Gate A PASS — закрытый синтетический VPS-пилот, Gate B BLOCKED (SSH/host/FQDN/access scope не подтверждены).
+- **Фокус:** проверка VPS и безопасное развёртывание без реальных данных, provider calls и публикаций. Live-production отдельно не разрешён.
+- **Актуальная передача:** [CLOSED_PILOT_RELEASE_HANDOFF.md](CLOSED_PILOT_RELEASE_HANDOFF.md), [VPS_PILOT_ACCEPTANCE.md](VPS_PILOT_ACCEPTANCE.md). Нижние исторические draft/pending записи не отражают итоговую приёмку; применимость каналов в таблице не является подтверждением live readiness.
 
 ---
 
@@ -456,3 +457,8 @@ AUD-03: production single-worker app admits at most two concurrent multipart req
 ## AUD-05 — mandatory actual editor acceptance (review 6107929891)
 
 Remove legacy asset-dependent skips in both actual-editor suites; use verified local vendor assets prepared by the normal CI workflow, without rewriting HTML. Explicit synthetic capability responses distinguish immediate-operation tests from closed-pilot UTC unknown scheduling for both roles. Existing recovery/consumed/stale assertions retained. Manual screenshot workflow reuses pinned asset preparation; normal PR CI now collects all original 19 cases plus client pilot case. CI and independent re-review pending; no runtime behavior or live provider changes.
+
+
+## 2026-11-30 — T-518 merged / AUD-06 APPROVE
+
+Gate A закрыт независимым [APPROVE](https://github.com/Dannymor94/crosspost/pull/120#pullrequestreview-6108226943) для exact HEAD `b92ac6b7bbe784baa35b600da1d6bd464434e7c4`. 20 editor cases; CI 1607 passed / 0 skipped на обеих версиях Python; Docker PASS. AUD-04 P1 закрыт. Владелец утвердил squash merge #120, resulting main `401c89a1bc17ddf4c5b70d84f7ec6dfa99581bf1`. Доступный diff совпал, полная сверка blob-хэшей и post-merge workflows требуют подтверждения перед VPS build. Gate B ждёт SSH-алиас, домен и ограничение доступа; Gate C/D не начаты. Существующие исходные stacked PR не мержить повторно. Детали, evidence, residual limits и чек-лист — в [handoff](CLOSED_PILOT_RELEASE_HANDOFF.md).
