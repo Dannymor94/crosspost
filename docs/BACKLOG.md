@@ -493,12 +493,14 @@ ID задачи: `T-<фаза><NN>`. Шаблон и статусы — [`WORKFL
 - **Затрагивает горячие точки:** frontend
 
 ### T-518 · UX-12 — интеграционная приёмка
-- **Статус:** todo
+- **Статус:** blocked
 - **Фаза:** 5 · **Приоритет:** P0
-- **Исполнитель:** не назначен; при старте по WORKFLOW. Независимый QA — не автор PR.
-- **Зачем / что сделать:** Прогнать UX_ACCEPTANCE для включённого scope; P2 не блокирует pilot. Существующие production gates обязательны.
-- **Готово, когда:** CI, независимый QA, owner smoke, документированные ограничения; см. [UX_ACCEPTANCE.md](UX_ACCEPTANCE.md).
+- **Исполнитель:** интеграция завершена; независимый AUD-06 APPROVE.
+- **Выполнено:** Gate A PASS, PR #120 squash-merged в main `401c89a1bc17ddf4c5b70d84f7ec6dfa99581bf1`. Exact approved HEAD `b92ac6b7bbe784baa35b600da1d6bd464434e7c4`; 20 editor cases без skips; CI 1607 passed на обеих версиях Python; Docker PASS; AUD-04 P1 закрыт.
+- **Осталось / блокер:** подтверждение SSH-алиаса VPS, FQDN и ограничения доступа; Gate B preflight и Gate C owner smoke на синтетических данных. Gate D live-production отдельно не разрешён.
+- **Готово, когда:** пройдены согласованные Gate B/C, зафиксированы owner smoke и ограничения; см. [CLOSED_PILOT_RELEASE_HANDOFF.md](CLOSED_PILOT_RELEASE_HANDOFF.md), [VPS_PILOT_ACCEPTANCE.md](VPS_PILOT_ACCEPTANCE.md), [UX_ACCEPTANCE.md](UX_ACCEPTANCE.md).
 - **Затрагивает горячие точки:** нет
+
 
 ### T-519 · UX-13 — будущий Telegram Companion
 - **Статус:** blocked
