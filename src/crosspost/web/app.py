@@ -23,7 +23,6 @@ from crosspost.scheduler.executor import ScheduledExecutor
 from crosspost.web import deps
 from crosspost.web.csrf import CSRFMiddleware
 from crosspost.web.live_gate import live_publication_enabled, operator_connections_enabled
-from crosspost.web.upload_admission import MultipartAdmissionMiddleware
 from crosspost.web.routes import (
     auth,
     calendar_actions,
@@ -48,6 +47,7 @@ from crosspost.web.routes import (
 )
 from crosspost.web.signed_media import redact_media_tokens
 from crosspost.web.source_gate import external_sources_allowed
+from crosspost.web.upload_admission import MultipartAdmissionMiddleware
 
 logger = logging.getLogger(__name__)
 
