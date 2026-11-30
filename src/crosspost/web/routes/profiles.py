@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from crosspost.db.models import Role
 from crosspost.web.deps import AdminUser, CurrentUser, RepoDep, require_profile_access
+from crosspost.web.session_fence import acquire_admin_fence
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
 
@@ -38,8 +39,9 @@ async def list_profiles(user: CurrentUser, repo: RepoDep) -> list[ProfileOut]:
 
 
 @router.post("", response_model=ProfileOut, status_code=201)
-async def create_profile(body: ProfileCreate, _: AdminUser, repo: RepoDep) -> ProfileOut:
+async def create_profile(body: ProfileCreate, admin: AdminUser, repo: RepoDep) -> ProfileOut:
     """Создание профиля — только админ (клиенты не заводят профили)."""
+    await acquire_admin_fence(repo.session, admin)
     try:
         profile = await repo.create_profile(body.name)
     except IntegrityError as exc:

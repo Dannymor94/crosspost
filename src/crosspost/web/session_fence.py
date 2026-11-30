@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from crosspost.db.models import Profile, User
+from crosspost.db.models import Profile, Role, User
 
 
 @dataclass(frozen=True)
@@ -61,3 +61,21 @@ async def acquire_admission_fence(session: AsyncSession, identity: AdmissionIden
     if allowed is None:
         await session.rollback()
         raise HTTPException(409, "Сеанс или профиль изменился. Войдите заново.")
+
+
+async def acquire_admin_fence(session: AsyncSession, admin: User) -> None:
+    """Serialize a global owner mutation against revocation, without a profile."""
+    await session.execute(text("BEGIN IMMEDIATE"))
+    allowed = await session.scalar(
+        select(User.id).where(
+            User.id == admin.id,
+            User.session_generation == admin.session_generation,
+            User.created_at == admin.created_at,
+            User.password_hash == admin.password_hash,
+            User.role == Role.ADMIN,
+            User.profile_id == admin.profile_id,
+        )
+    )
+    if allowed is None:
+        await session.rollback()
+        raise HTTPException(409, "Сеанс владельца изменился. Войдите заново.")

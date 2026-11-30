@@ -389,3 +389,32 @@ async def test_t406_concurrent_redeem_one_wins_and_unrelated_user_stays_logged_i
         await admin.aclose()
         await alice.aclose()
         await anon.aclose()
+
+
+async def test_admin_creation_rechecks_session_before_write(app, seed, factory, monkeypatch):
+    from fastapi import HTTPException
+
+    from crosspost.web.routes import profiles, users
+
+    async def denied(_session, _identity):
+        raise HTTPException(409, "Сеанс изменился")
+
+    admin = await _login(app, "admin", "adminpass")
+    try:
+        monkeypatch.setattr(users, "acquire_admission_fence", denied)
+        monkeypatch.setattr(profiles, "acquire_admin_fence", denied)
+        response = await admin.post(
+            "/api/users",
+            json={"login": "denied", "password": "long-test-password", "profile_id": seed["a"]},
+        )
+        assert response.status_code == 409
+        response = await admin.post("/api/profiles", json={"name": "denied-profile"})
+        assert response.status_code == 409
+        async with factory() as s:
+            assert await UserRepository(s).get_by_login("denied") is None
+            assert all(
+                p.name != "denied-profile"
+                for p in await ProfileRepository(s, vault=get_vault()).list_profiles()
+            )
+    finally:
+        await admin.aclose()
