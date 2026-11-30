@@ -1,21 +1,6 @@
 name: UX browser acceptance (mocked editors)
 
 on:
-  push:
-    branches:
-      - integration/ux01-t215-t218
-      - delivery/ux01-t215-t218
-      - integration/ux02-r3-preview
-      - task/T-510-workspace-navigation
-      - task/T-511-editor-preview
-      - task/T-512-calendar-model
-      - task/T-513-history-read-model
-      - task/T-515-connection-status
-      - task/T-512-calendar-actions
-      - task/T-511-editor-controls
-      - task/T-513-history-search
-      - task/T-516-text-reuse
-      - task/T-401-client-help
   workflow_dispatch:
 
 permissions:
@@ -36,12 +21,12 @@ jobs:
         run: |
           sudo apt-get update
           uv run playwright install chromium --with-deps
-      - name: Install exact client library versions without lifecycle scripts
-        run: npm install --prefix "$RUNNER_TEMP/ux-browser" --no-save --ignore-scripts --no-audit --no-fund preact@10.24.3 htm@3.1.1 react@18.3.1 react-dom@18.3.1
+      - name: Prepare pinned frontend assets
+        run: uv run python scripts/prepare_frontend_assets.py
       - name: Run actual client editor in Chromium
-        run: UX_BROWSER_ASSETS="$RUNNER_TEMP/ux-browser/node_modules" UX_SCREENSHOTS="$RUNNER_TEMP/ux-screenshots" uv run pytest -q tests/web/test_client_editor_acceptance.py
+        run: UX_SCREENSHOTS="$RUNNER_TEMP/ux-screenshots" uv run pytest -q tests/web/test_client_editor_acceptance.py
       - name: Run admin editor in Chromium
-        run: UX_BROWSER_ASSETS="$RUNNER_TEMP/ux-browser/node_modules" UX_SCREENSHOTS="$RUNNER_TEMP/ux-screenshots" uv run pytest -q tests/web/test_admin_editor_acceptance.py
+        run: UX_SCREENSHOTS="$RUNNER_TEMP/ux-screenshots" uv run pytest -q tests/web/test_admin_editor_acceptance.py
       - name: Upload client screenshots for visual review
         if: always()
         uses: actions/upload-artifact@v4

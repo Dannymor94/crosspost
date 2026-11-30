@@ -8,10 +8,8 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 FRONTEND = Path(__file__).resolve().parents[2] / "src/crosspost/web/frontend"
-ASSETS = os.environ.get("UX_BROWSER_ASSETS")
 
 
-@pytest.mark.skipif(not ASSETS, reason="Run dedicated UX browser acceptance workflow")
 @pytest.mark.parametrize(
     "scenario",
     [
@@ -27,24 +25,9 @@ ASSETS = os.environ.get("UX_BROWSER_ASSETS")
     ],
 )
 def test_admin_draft_reload_and_unknown_utc_schedule(scenario):
-    assert ASSETS is not None
-    assets = Path(ASSETS)
-    react = assets / "react/umd/react.production.min.js"
-    react_dom = assets / "react-dom/umd/react-dom.production.min.js"
-    assert react.is_file() and react_dom.is_file()
-    html = (FRONTEND / "index.html").read_text()
-    # Substitute only dependency loading: application JS and DOM are unchanged.
-    react_import = 'const React = await import("https://esm.sh/react@18");'
-    dom_import = 'const { createRoot } = await import("https://esm.sh/react-dom@18/client");'
-    assert react_import in html and dom_import in html
-    html = html.replace(
-        '<script type="module">',
-        '<script src="/test-assets/react.js"></script>\n'
-        '<script src="/test-assets/react-dom.js"></script>\n<script type="module">',
-        1,
-    )
-    html = html.replace(react_import, "const React = window.React;")
-    html = html.replace(dom_import, "const { createRoot } = window.ReactDOM;")
+    assert (FRONTEND / "vendor/react.production.min.js").is_file()
+    assert (FRONTEND / "vendor/react-dom.production.min.js").is_file()
+    live = scenario != "unknown"  # synthetic immediate responses only
     draft = {"scope": "b" * 64, "revision": None, "data": None}
     writes = 0
     sends = 0
@@ -78,11 +61,16 @@ def test_admin_draft_reload_and_unknown_utc_schedule(scenario):
         if parsed.hostname != "localhost":
             route.abort()
         elif path == "/":
-            route.fulfill(body=html, content_type="text/html")
-        elif path == "/test-assets/react.js":
-            route.fulfill(path=react, content_type="application/javascript")
-        elif path == "/test-assets/react-dom.js":
-            route.fulfill(path=react_dom, content_type="application/javascript")
+            route.fulfill(path=FRONTEND / "index.html", content_type="text/html")
+        elif path == "/editor/config":
+            route.fulfill(
+                json={
+                    "external_sources": False,
+                    "live_publication": live,
+                    "bulk_import": True,
+                    "operator_connections": live,
+                }
+            )
         elif path.startswith("/static/") and path.endswith((".js", ".css")):
             asset = FRONTEND / path.removeprefix("/static/")
             mime = "text/css" if asset.suffix == ".css" else "application/javascript"
@@ -291,6 +279,7 @@ def test_admin_draft_reload_and_unknown_utc_schedule(scenario):
                 else:
                     route.fulfill(json=operation[1])
         elif path.endswith("/publish") and request.method == "POST":
+            assert live, "Closed pilot must not request immediate publication"
             sends += 1
             key = request.headers["idempotency-key"]
             proof = request.headers["idempotency-recovery"]
@@ -626,6 +615,7 @@ def test_admin_draft_reload_and_unknown_utc_schedule(scenario):
                 assert not errors, errors
                 return
             schedule = page.get_by_role("button", name="Запланировать", exact=True)
+            expect(page.get_by_role("button", name="Опубликовать сейчас")).to_be_disabled()
             expect(schedule).to_be_enabled(timeout=10000)
             assert draft["data"]["targets"] == ["telegram␟"]
             capture(page, "admin-01-editor.png")

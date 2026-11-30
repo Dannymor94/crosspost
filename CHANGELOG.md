@@ -494,3 +494,7 @@
 ## Unreleased — multipart concurrency budget
 
 - Bound concurrent production multipart requests before body parsing and report temporary overload without queueing or automatic retries.
+
+## Unreleased — mandatory editor acceptance
+
+- Restore actual admin/client browser suites in normal CI using local pinned assets and explicit capability fixtures; add closed-pilot client unknown UTC scheduling regression.

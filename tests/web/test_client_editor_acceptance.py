@@ -8,14 +8,13 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 FRONTEND = Path(__file__).resolve().parents[2] / "src/crosspost/web/frontend"
-ASSETS = os.environ.get("UX_BROWSER_ASSETS")
 
 
-@pytest.mark.skipif(not ASSETS, reason="Run dedicated UX browser acceptance workflow")
 @pytest.mark.parametrize(
     "scenario",
     [
         "unknown",
+        "pilot_unknown",
         "submitted",
         "incomplete",
         "rejected",
@@ -28,14 +27,13 @@ ASSETS = os.environ.get("UX_BROWSER_ASSETS")
     ],
 )
 def test_client_draft_reload_media_loss_and_unknown_send(scenario):
-    assert ASSETS is not None
-    assets = Path(ASSETS)
-    scripts = {
-        "/preact@10.24.3/dist/preact.umd.js": assets / "preact/dist/preact.umd.js",
-        "/preact@10.24.3/hooks/dist/hooks.umd.js": assets / "preact/hooks/dist/hooks.umd.js",
-        "/htm@3.1.1/dist/htm.js": assets / "htm/dist/htm.js",
-    }
-    assert all(path.is_file() for path in scripts.values())
+    assert all(
+        (FRONTEND / "vendor" / name).is_file()
+        for name in ("preact.umd.js", "hooks.umd.js", "htm.js")
+    )
+    live = scenario != "pilot_unknown"  # synthetic immediate responses only
+    wall_time = "2099-01-15T12:30"
+    instant = "2099-01-15T09:30:00+00:00"
     draft = {"scope": "a" * 64, "revision": None, "data": None}
     writes = 0
     sends = 0
@@ -62,9 +60,7 @@ def test_client_draft_reload_media_loss_and_unknown_send(scenario):
         path = parsed.path
         if parsed.hostname == "localhost" and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             assert request.headers.get("x-csrf-token") == "a" * 64
-        if parsed.hostname == "unpkg.com" and path in scripts:
-            route.fulfill(path=scripts[path], content_type="application/javascript")
-        elif parsed.hostname != "localhost":
+        if parsed.hostname != "localhost":
             route.abort()
         elif path == "/client":
             route.fulfill(path=FRONTEND / "client.html", content_type="text/html")
@@ -74,6 +70,15 @@ def test_client_draft_reload_media_loss_and_unknown_send(scenario):
             route.fulfill(path=asset, content_type=mime)
         elif path.endswith("/client-connection/capabilities"):
             route.fulfill(json={"channels": []})
+        elif path == "/editor/config":
+            route.fulfill(
+                json={
+                    "external_sources": False,
+                    "live_publication": live,
+                    "bulk_import": True,
+                    "operator_connections": False,
+                }
+            )
         elif path == "/pwa/config":
             route.fulfill(json={"enabled": False})
         elif path == "/static/pwa/icon-192.png":
@@ -253,7 +258,26 @@ def test_client_draft_reload_media_loss_and_unknown_send(scenario):
                 route.fulfill(json={"state": "not_admitted", "outcomes": []})
             else:
                 route.fulfill(json=operation[1])
+        elif path.endswith("/scheduled/resolve-time") and scenario == "pilot_unknown":
+            assert request.post_data_json == {"wall": wall_time, "zone": "Europe/Moscow"}
+            route.fulfill(json={"instant": instant})
+        elif path.endswith("/scheduled") and request.method == "POST":
+            assert scenario == "pilot_unknown"
+            sends += 1
+            key = request.headers["idempotency-key"]
+            assert request.headers.get("idempotency-recovery")
+            assert request.headers["x-draft-revision"] == key == draft["revision"]
+            assert request.headers["x-draft-scope"] == draft["scope"]
+            assert request.headers["x-schedule-time-contract"] == "utc-v1"
+            assert instant in (request.post_data or "")
+            draft["operation_state"] = "used"
+            operations[key] = (
+                request.headers["idempotency-recovery"],
+                {"state": "unknown", "outcomes": []},
+            )
+            route.abort("failed")
         elif path.endswith("/publish"):
+            assert live, "Closed pilot must not request immediate publication"
             if scenario == "unknown":
                 sends += 1
                 assert request.headers.get("idempotency-key")
@@ -505,6 +529,29 @@ def test_client_draft_reload_media_loss_and_unknown_send(scenario):
             vk = page.get_by_role("checkbox", name="VK")
             expect(telegram).not_to_be_checked()
             telegram.check()
+            if scenario == "pilot_unknown":
+                expect(page.get_by_role("button", name="Сейчас", exact=True)).to_have_count(0)
+                expect(page.get_by_role("button", name="Отправить", exact=True)).to_have_count(0)
+                schedule = page.get_by_role("button", name="Запланировать", exact=True)
+                expect(schedule).to_be_disabled()
+                date = page.locator("input[type=datetime-local]")
+                date.fill(wall_time)
+                expect(schedule).to_be_enabled(timeout=10000)
+                schedule.click()
+                warning = page.get_by_text("Повторная отправка заблокирована.", exact=False)
+                expect(warning).to_be_visible(timeout=10000)
+                assert sends == 1
+                page.reload()
+                expect(text).to_have_value(draft_text)
+                expect(date).to_have_value(wall_time)
+                expect(schedule).to_be_disabled()
+                page.get_by_role("button", name="Проверить результат").click()
+                expect(page.get_by_text("Результат неизвестен.", exact=False)).to_be_visible()
+                expect(page.get_by_role("button", name="Результат проверен")).to_have_count(0)
+                expect(schedule).to_be_disabled()
+                assert sends == 1
+                assert not errors, errors
+                return
             if scenario != "unknown":
                 if scenario == "incomplete":
                     vk.check()
